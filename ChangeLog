@@ -13,6 +13,8 @@ rmw (in-progress):
     undo list, so -u can be used again
   * the exit status is now 1 if any item can't be removed or restored. It was
     the number of errors, which a shell could see as 0
+  * bugfix: for an orphan in a trash folder at the top of a mounted drive, -o
+    now writes a relative path to the .trashinfo file
 
 2026-07-29
 

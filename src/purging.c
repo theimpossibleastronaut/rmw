@@ -362,6 +362,8 @@ orphan_maint(st_waste *waste_head, st_time *st_time_var, int *orphan_ctr)
   st_waste *waste_curr = waste_head;
   while (waste_curr != NULL)
   {
+    st_file_properties.dev_num = waste_curr->dev_num;
+
     struct dirent *entry;
     DIR *files;
     files = opendir(waste_curr->files);

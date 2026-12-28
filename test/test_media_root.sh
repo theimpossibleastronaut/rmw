@@ -59,5 +59,13 @@ test "$path_line" = "Path=victim"
 test -f "$MNT/victim"
 test ! -f "$WASTE/info/victim.trashinfo"
 
+# An orphan's Path= must be relative too
+touch "$WASTE/files/orphan"
+"$BIN_DIR"/rmw -o -c "$CONFIG"
+test "$(grep '^Path=' "$WASTE/info/orphan.trashinfo")" = \
+  "Path=$(basename "$WASTE")/orphans/orphan"
+"$BIN_DIR"/rmw -c "$CONFIG" -z "$WASTE/files/orphan"
+test -f "$WASTE/orphans/orphan"
+
 echo "PASS: media_root produced a correct relative Path and restored cleanly"
 exit 0
