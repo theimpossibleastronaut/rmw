@@ -167,12 +167,60 @@ realize_str(char *str, const char *homedir, const char *uid)
 
 
 /*!
+ * Create the files or info directory of a waste folder if it doesn't exist.
+ * Exits on failure.
+ */
+static void
+make_waste_subdir(const char *dir)
+{
+  int p_state = path_status(dir);
+  if (p_state == ENOENT)
+  {
+    if (!rmw_mkdir(dir))
+      msg_success_mkdir(dir);
+    else
+    {
+      msg_err_mkdir(dir, __func__);
+      exit(errno);
+    }
+  }
+  else if (p_state == -1)
+    exit(p_state);
+}
+
+
+/*!
+ * @return an allocated copy of the mount path if the waste folder is directly
+ *   below it, otherwise NULL
+ */
+static char *
+get_media_root(const char *waste_parent)
+{
+  char *media_root = NULL;
+  G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+  GUnixMountEntry *entry = g_unix_mount_for(waste_parent, NULL);
+  if (entry)
+  {
+    const char *mount_path = g_unix_mount_get_mount_path(entry);
+    gchar *parent_dir = g_path_get_dirname(waste_parent);
+    if (strcmp(mount_path, parent_dir) == 0
+        && !(media_root = strdup(mount_path)))
+      fatal_malloc();
+    g_free(parent_dir);
+    g_unix_mount_free(entry);
+  }
+  G_GNUC_END_IGNORE_DEPRECATIONS
+  return media_root;
+}
+
+
+/*!
  * This function is called when the "WASTE" option is encountered in the
  * config file. The line is parsed and added to the linked list of WASTE
  * folders.
  */
-static st_waste *
-parse_line_waste(st_waste *waste_curr, struct Canfigger *node,
+static void
+parse_line_waste(st_waste **waste_head, struct Canfigger *node,
                  const rmw_options *cli_user_options,
                  const char *homedir, const char *uid)
 {
@@ -215,112 +263,40 @@ parse_line_waste(st_waste *waste_curr, struct Canfigger *node,
       show_folder_line(tmp_waste_parent_folder, removable, is_attached,
                        no_add);
 
-    return NULL;
+    return;
   }
 
-  st_waste *temp_node = malloc(sizeof(st_waste));
-  if (!temp_node)
+  char *parent = strdup(tmp_waste_parent_folder);
+  if (!parent)
     fatal_malloc();
 
-  if (waste_curr != NULL)
-  {
-    waste_curr->next_node = temp_node;
-    temp_node->prev_node = waste_curr;
-    waste_curr = waste_curr->next_node;
-  }
-  else
-  {
-    waste_curr = temp_node;
-    waste_curr->prev_node = NULL;
-  }
-  waste_curr->next_node = NULL;
-
-  waste_curr->removable = removable ? true : false;
-  waste_curr->no_add = no_add;
-  /* Safe default: get_nearest_waste() matches this against the cwd's device,
-     and a real directory never reports device 0, so a node whose lstat below
-     fails can never be mis-selected. */
-  waste_curr->dev_num = 0;
-
-  /* make the parent... */
-  waste_curr->parent = malloc(strlen(tmp_waste_parent_folder) + 1);
-  if (!waste_curr->parent)
-    fatal_malloc();
-  strcpy(waste_curr->parent, tmp_waste_parent_folder);
-
-  if (is_symlink(waste_curr->parent))
+  if (is_symlink(parent))
   {
     diag(DIAG_WARN, _("symbolic link: %s\n\
  :In the future, rmw will not allow using symbolic links\n\
- :as waste parent folders.\n"), waste_curr->parent);
+ :as waste parent folders.\n"), parent);
   }
 
-  /* and the files... */
-  waste_curr->files = join_paths(waste_curr->parent, "files");
-  waste_curr->len_files = strlen(waste_curr->files);
+  char *files = join_paths(parent, "files");
+  make_waste_subdir(files);
+  char *info = join_paths(parent, lit_info);
+  make_waste_subdir(info);
 
-  int p_state = path_status(waste_curr->files);
-  if (p_state == ENOENT)
-  {
-    if (!rmw_mkdir(waste_curr->files))
-      msg_success_mkdir(waste_curr->files);
-    else
-    {
-      msg_err_mkdir(waste_curr->files, __func__);
-      exit(errno);
-    }
-  }
-  else if (p_state == -1)
-    exit(p_state);
-
-  waste_curr->info = join_paths(waste_curr->parent, lit_info);
-  waste_curr->len_info = strlen(waste_curr->info);
-
-  if ((p_state = path_status(waste_curr->info)) == ENOENT)
-  {
-    if (!rmw_mkdir(waste_curr->info))
-      msg_success_mkdir(waste_curr->info);
-    else
-    {
-      msg_err_mkdir(waste_curr->info, __func__);
-      exit(errno);
-    }
-  }
-  else if (p_state == -1)
-    exit(p_state);
-
-  waste_curr->is_ficlone_fs = is_ficlone_fs(waste_curr->parent);
-
-  // get device number to use later for rename
+  /* Safe default: get_nearest_waste() matches this against the cwd's device,
+     and a real directory never reports device 0, so a node whose lstat below
+     fails can never be mis-selected. */
+  dev_t dev_num = 0;
   struct stat st;
-  if (!lstat(waste_curr->parent, &st))
-    waste_curr->dev_num = st.st_dev;
+  if (!lstat(parent, &st))
+    dev_num = st.st_dev;
   else
-    msg_err_lstat(waste_curr->parent, __func__, __LINE__);
+    msg_err_lstat(parent, __func__, __LINE__);
 
-  waste_curr->media_root = NULL;
-  G_GNUC_BEGIN_IGNORE_DEPRECATIONS
-  GUnixMountEntry *entry = g_unix_mount_for(waste_curr->parent, NULL);
-  G_GNUC_END_IGNORE_DEPRECATIONS
-  if (entry)
-  {
-    G_GNUC_BEGIN_IGNORE_DEPRECATIONS
-    const char *mount_path = g_unix_mount_get_mount_path(entry);
-    G_GNUC_END_IGNORE_DEPRECATIONS
-    gchar *parent_dir = g_path_get_dirname(waste_curr->parent);
-    if (strcmp(mount_path, parent_dir) == 0)
-    {
-      if (!(waste_curr->media_root = malloc(strlen(mount_path) + 1)))
-        fatal_malloc();
-      strcpy(waste_curr->media_root, mount_path);
-    }
-    g_free(parent_dir);
-    G_GNUC_BEGIN_IGNORE_DEPRECATIONS
-    g_unix_mount_free(entry);
-    G_GNUC_END_IGNORE_DEPRECATIONS
-  }
-
-  return waste_curr;
+  st_waste *waste = append_waste(waste_head, parent, files, info,
+                                 get_media_root(parent), dev_num,
+                                 is_ficlone_fs(parent));
+  waste->removable = removable;
+  waste->no_add = no_add;
 }
 
 
@@ -363,7 +339,6 @@ parse_config_file(const rmw_options *cli_user_options,
     {NULL, INVALID_OPTION}
   };
 
-  st_waste *waste_curr = st_config_data->st_waste_folder_props_head;
   while (cfg_node != NULL)
   {
     int i = 0;
@@ -398,17 +373,9 @@ parse_config_file(const rmw_options *cli_user_options,
       st_config_data->force_required = 1;
       break;
     case WASTE:
-      {
-        st_waste *st_new_waste_ptr =
-          parse_line_waste(waste_curr, cfg_node, cli_user_options,
-                           st_location->home_dir, st_config_data->uid);
-        if (st_new_waste_ptr != NULL)
-        {
-          waste_curr = st_new_waste_ptr;
-          if (st_config_data->st_waste_folder_props_head == NULL)
-            st_config_data->st_waste_folder_props_head = waste_curr;
-        }
-      }
+      parse_line_waste(&st_config_data->st_waste_folder_props_head, cfg_node,
+                       cli_user_options, st_location->home_dir,
+                       st_config_data->uid);
       break;
     default:
       diag(DIAG_WARN, _("Unknown or invalid option: '%s'\n"), cfg_node->key);

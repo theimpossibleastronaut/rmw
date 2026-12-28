@@ -44,6 +44,22 @@ int stat_path(const char *pathname, struct stat *st);
 
 int path_status(const char *pathname);
 
+/*!
+ * Append a node to the waste list. Takes ownership of the four strings, which
+ * must be allocated. removable and no_add are set to false.
+ *
+ * @param[in] media_root NULL unless the folder is at the top level of a mount
+ * @return the new node
+ */
+st_waste *append_waste(st_waste ** head, char *parent, char *files,
+                       char *info, char *media_root, dev_t dev_num,
+                       bool is_ficlone);
+
+/*!
+ * @return the node for the waste folder at parent, or NULL if not in the list
+ */
+st_waste *find_waste(st_waste * head, const char *parent);
+
 void dispose_waste(st_waste * node);
 
 void make_size_human_readable(off_t size, char *dest_hr_size);

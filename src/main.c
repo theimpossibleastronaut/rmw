@@ -230,6 +230,212 @@ release_waste_name(const rmw_target *target)
     diag(DIAG_ERR, "unlink: %s\n", strerror(errno));
 }
 
+typedef enum
+{
+  TARGET_OK,
+  TARGET_SKIP,
+  TARGET_ERROR
+} target_status;
+
+/*!
+ * Check whether real_path is a waste folder, or is inside one.
+ */
+static bool
+is_within_waste(const st_waste *waste, const char *real_path)
+{
+  return strncmp(waste->parent, real_path, strlen(waste->parent)) == 0;
+}
+
+static void
+msg_warn_within_waste(const char *cli_arg)
+{
+  diag(DIAG_WARN,
+       _("%s resides within a waste folder and has been ignored\n"), cli_arg);
+}
+
+/*!
+ * Check that a command-line argument is something rmw may remove, and fill in
+ * the target. Prints the reason if it isn't.
+ *
+ * @param[out] path the argument without trailing slashes (size PATH_MAX);
+ *   target->base_name points into it
+ * @param[out] target real_path must be freed if TARGET_OK is returned
+ */
+static target_status
+init_target(const char *cli_arg, char *path, rmw_target *target,
+            const st_waste *waste_head, const char *home_dir,
+            const bool want_top_level_bypass)
+{
+  if (*cli_arg == '\0')
+  {
+    puts("skipping empty string");
+    return TARGET_SKIP;
+  }
+
+  sn_check(snprintf(path, PATH_MAX, "%s", cli_arg), PATH_MAX);
+  trim_char('/', path);
+
+  /* an argument that's all slashes (e.g. "/", "//") trims to nothing:
+     that's the root directory */
+  if (*path == '\0')
+  {
+    puts(_("\n\
+Your single slash has been ignored. You walk to the market\n\
+in the town square and purchase a Spear of Destiny. You walk to\n\
+the edge of the forest and find your enemy. You attack, causing\n\
+damage of 5000 hp. You feel satisfied.\n"));
+    return TARGET_SKIP;
+  }
+
+  const char *last_slash = strrchr(path, '/');
+  target->base_name = last_slash != NULL ? last_slash + 1 : path;
+  if (isdotdir(target->base_name))
+  {
+    printf("refusing to ReMove '.' or '..' directory: skipping '%s'\n",
+           cli_arg);
+    return TARGET_SKIP;
+  }
+
+  struct stat st;
+  int p_state = stat_path(path, &st);
+  if (p_state != EEXIST)
+  {
+    if (p_state == ENOENT)
+      msg_warn_file_not_found(cli_arg);
+    return TARGET_SKIP;
+  }
+
+  target->dev_num = st.st_dev;
+  target->real_path = resolve_path(path, target->base_name);
+  if (target->real_path == NULL)
+    return TARGET_ERROR;
+
+  if (strcmp(target->real_path, home_dir) == 0)
+  {
+    puts(_("Skipping requested ReMoval of your HOME directory"));
+    free(target->real_path);
+    return TARGET_SKIP;
+  }
+
+  if (!want_top_level_bypass && count_chars('/', target->real_path) == 1)
+  {
+    printf(_("Skipping requested ReMoval of %s\n"), target->real_path);
+    free(target->real_path);
+    return TARGET_SKIP;
+  }
+
+  for (const st_waste *w = waste_head; w != NULL; w = w->next_node)
+  {
+    if (is_within_waste(w, target->real_path))
+    {
+      msg_warn_within_waste(cli_arg);
+      free(target->real_path);
+      return TARGET_SKIP;
+    }
+  }
+
+  return TARGET_OK;
+}
+
+typedef enum
+{
+  MOVE_OK,
+  MOVE_UNREACHABLE,             /* can't be moved to this waste folder */
+  MOVE_NO_TRASHINFO             /* the error has been reported */
+} move_status;
+
+/*!
+ * Move a target to one waste folder, along with its .trashinfo. Exits if the
+ * move fails for a reason that another waste folder wouldn't solve.
+ */
+static move_status
+move_to_waste(const char *cli_arg, const char *path, rmw_target *target,
+              st_waste *waste, st_time *st_time_var, const bool want_dry_run)
+{
+  const bool same_dev = waste->dev_num == target->dev_num;
+  const bool can_reflink = is_ficlone_fs(path);
+
+  /* "no-add" folders are never a removal destination */
+  if (waste->no_add
+      || !(same_dev || (waste->is_ficlone_fs && can_reflink))
+      || get_trashinfo_path(target, waste) == NULL)
+    return MOVE_UNREACHABLE;
+
+  if (claim_waste_name(target, waste, st_time_var, want_dry_run) != 0)
+    return MOVE_NO_TRASHINFO;
+
+  if (want_dry_run)
+    return MOVE_OK;
+
+  if (same_dev)
+  {
+    if (rename(path, target->waste_dest_name) == 0)
+      return MOVE_OK;
+
+    if (errno != EXDEV)
+    {
+      /* msg_err_rename() reports errno and exits */
+      int err = errno;
+      release_waste_name(target);
+      errno = err;
+      msg_err_rename(cli_arg, target->waste_dest_name);
+    }
+  }
+
+  /* On another device, or on the same device but a different mount (e.g. a
+     bind mount), which rename can't cross. A reflink may work. */
+  if (can_reflink && ficlone_move(path, target->waste_dest_name) == 0)
+    return MOVE_OK;
+
+  release_waste_name(target);
+  return MOVE_UNREACHABLE;
+}
+
+/*!
+ * Add the spec trash for the target's filesystem to the waste list, creating
+ * the directories if needed:
+ *   - home filesystem  -> the home trash ($XDG_DATA_HOME/Trash), which uses
+ *     absolute paths (no media_root)
+ *   - other filesystem -> the $topdir trash for its mount
+ *
+ * @return the new node, or NULL if there is no such trash or it is already in
+ *   the list as a removal destination
+ */
+static st_waste *
+add_fallback_waste(st_waste **waste_head, const rmw_target *target,
+                   const char *home_dir)
+{
+  char *mount = NULL;
+  char *trash;
+  struct stat st;
+  if (lstat(home_dir, &st) == 0 && target->dev_num == st.st_dev)
+    trash = home_trash_dir_for(home_dir);
+  else
+    trash = find_topdir_trash(target->real_path, get_user_uid_str(), &mount);
+  if (trash == NULL)
+    return NULL;
+
+  char *files = join_paths(trash, "files");
+  char *info = join_paths(trash, "info");
+  const st_waste *listed = find_waste(*waste_head, trash);
+
+  if ((listed != NULL && !listed->no_add)
+      || (path_status(files) == ENOENT && rmw_mkdir(files) != 0)
+      || (path_status(info) == ENOENT && rmw_mkdir(info) != 0)
+      || lstat(trash, &st) != 0)
+  {
+    free(trash);
+    free(files);
+    free(info);
+    free(mount);
+    return NULL;
+  }
+
+  verbose_printf(1, "fallback trash: %s\n", trash);
+  return append_waste(waste_head, trash, files, info, mount, st.st_dev,
+                      is_ficlone_fs(trash));
+}
+
 static int
 remove_to_waste(const int argc,
                 char *const argv[],
@@ -238,317 +444,76 @@ remove_to_waste(const int argc,
                 const st_loc *st_location,
                 const rmw_options *cli_user_options)
 {
-  rmw_target st_target;
-
   st_removed *confirmed_removals_list = NULL;
   st_removed *confirmed_removals_list_head = NULL;
+  const bool want_dry_run = cli_user_options->want_dry_run;
 
   int n_err = 0;
   int removed_files_ctr = 0;
-  int file_arg;
-  /* The topdir fallback retries via file_arg--; cap it to one attempt per
-     file so a fallback trash that still can't receive the file (e.g. an
-     unresolvable mount) can't loop forever. */
-  int fb_attempted_arg = -1;
-  for (file_arg = optind; file_arg < argc; file_arg++)
+  for (int file_arg = optind; file_arg < argc; file_arg++)
   {
-    if (*argv[file_arg] == '\0')
-    {
-      puts("skipping empty string");
-      continue;
-    }
+    const char *cli_arg = argv[file_arg];
+    char path[PATH_MAX];
+    rmw_target target;
 
-    char tmp[PATH_MAX];
-    sn_check(snprintf(tmp, sizeof(tmp), "%s", argv[file_arg]), sizeof(tmp));
-
-    trim_char('/', tmp);
-
-    /* an argument that's all slashes (e.g. "/", "//") trims to nothing:
-       that's the root directory */
-    if (*tmp == '\0')
-    {
-      puts(_("\n\
-Your single slash has been ignored. You walk to the market\n\
-in the town square and purchase a Spear of Destiny. You walk to\n\
-the edge of the forest and find your enemy. You attack, causing\n\
-damage of 5000 hp. You feel satisfied.\n"));
-      continue;
-    }
-
-    char arg[PATH_MAX];
-    sn_check(snprintf(arg, sizeof(arg), "%s", tmp), sizeof(arg));
-
-    gchar *_bn = g_path_get_basename(tmp);
-    sn_check(snprintf(tmp, sizeof(tmp), "%s", _bn), sizeof(tmp));
-    g_free(_bn);
-    st_target.base_name = tmp;
-    if (isdotdir(st_target.base_name))
-    {
-      printf("refusing to ReMove '.' or '..' directory: skipping '%s'\n",
-             argv[file_arg]);
-      continue;
-    }
-
-    struct stat st_file_arg;
-    int p_state = stat_path(arg, &st_file_arg);
-    if (p_state != EEXIST)
-    {
-      if (p_state == ENOENT)
-        msg_warn_file_not_found(argv[file_arg]);
-
-      continue;
-    }
-
-    st_target.dev_num = st_file_arg.st_dev;
-    st_target.real_path = resolve_path(arg, st_target.base_name);
-    if (st_target.real_path == NULL)
-    {
+    target_status t_status =
+      init_target(cli_arg, path, &target, *waste_head, st_location->home_dir,
+                  cli_user_options->want_top_level_bypass);
+    if (t_status == TARGET_ERROR)
       n_err++;
+    if (t_status != TARGET_OK)
       continue;
+
+    move_status m_status = MOVE_UNREACHABLE;
+    bool trashinfo_failed = false;
+    for (st_waste *w = *waste_head; w != NULL && m_status != MOVE_OK;
+         w = w->next_node)
+    {
+      m_status =
+        move_to_waste(cli_arg, path, &target, w, st_time_var, want_dry_run);
+      trashinfo_failed |= m_status == MOVE_NO_TRASHINFO;
     }
 
-    if (strcmp(st_target.real_path, st_location->home_dir) == 0)
+    if (m_status != MOVE_OK)
     {
-      puts(_("Skipping requested ReMoval of your HOME directory"));
-      free(st_target.real_path);
-      continue;
-    }
-
-    if (!cli_user_options->want_top_level_bypass)
-    {
-      if (count_chars('/', st_target.real_path) == 1)
+      st_waste *fallback =
+        add_fallback_waste(waste_head, &target, st_location->home_dir);
+      if (fallback != NULL)
       {
-        printf(_("Skipping requested ReMoval of %s\n"), st_target.real_path);
-        free(st_target.real_path);
-        continue;
-      }
-    }
-
-    /* Make sure the file isn't a waste folder or a file within a waste folder */
-    bool is_protected = 0;
-    st_waste *waste_curr = *waste_head;
-    while (waste_curr != NULL)
-    {
-      if (strncmp
-          (waste_curr->parent, st_target.real_path,
-           strlen(waste_curr->parent)) == 0)
-      {
-        diag(DIAG_WARN,
-             _("%s resides within a waste folder and has been ignored\n"),
-             argv[file_arg]);
-        is_protected = 1;
-        break;
-      }
-      waste_curr = waste_curr->next_node;
-    }
-    if (is_protected)
-    {
-      free(st_target.real_path);
-      continue;
-    }
-
-    /**
-     * cycle through wasteDirs to see which one matches
-     * device number of file.orig. Once found, the ReMoval
-     * happens (provided all the tests are passed.
-     */
-    bool src_is_ficlone = is_ficlone_fs(arg);
-    bool claim_failed = false;
-    waste_curr = *waste_head;
-    while (waste_curr != NULL)
-    {
-      /* "no-add" folders are never a removal destination */
-      if (waste_curr->no_add)
-      {
-        waste_curr = waste_curr->next_node;
-        continue;
-      }
-      if (waste_curr->dev_num == st_target.dev_num ||
-          (waste_curr->is_ficlone_fs && src_is_ficlone))
-      {
-        if (get_trashinfo_path(&st_target, waste_curr) == NULL)
+        /* init_target() couldn't check this one */
+        if (is_within_waste(fallback, target.real_path))
         {
-          waste_curr = waste_curr->next_node;
+          msg_warn_within_waste(cli_arg);
+          free(target.real_path);
           continue;
         }
-
-        if (claim_waste_name(&st_target, waste_curr, st_time_var,
-                             cli_user_options->want_dry_run) != 0)
-        {
-          claim_failed = true;
-          waste_curr = waste_curr->next_node;
-          continue;
-        }
-
-        int r_result = 0;
-        if (cli_user_options->want_dry_run == false)
-        {
-          const char *src = arg;
-          const char *dst = st_target.waste_dest_name;
-
-          if (waste_curr->dev_num != st_target.dev_num)
-          {
-            r_result = ficlone_move(src, dst);
-            if (r_result != 0)
-            {
-              release_waste_name(&st_target);
-              waste_curr = waste_curr->next_node;
-              continue;
-            }
-          }
-          else
-          {
-            /* same device: simple rename */
-            r_result = rename(src, dst);
-            if (r_result != 0 && errno == EXDEV)
-            {
-              /* Same device but a different mount (e.g. a bind mount):
-                 rename can't cross it. Try reflink only where it can
-                 work; otherwise skip this waste so the $topdir fallback
-                 below runs. */
-              if (src_is_ficlone)
-                r_result = ficlone_move(src, dst);
-              if (r_result != 0)
-              {
-                release_waste_name(&st_target);
-                waste_curr = waste_curr->next_node;
-                continue;
-              }
-            }
-          }
-        }
-
-        if (r_result == 0)
-        {
-          verbose_printf(1, "'%s' -> '%s'\n", argv[file_arg],
-                         st_target.waste_dest_name);
-
-          removed_files_ctr++;
-
-          if (cli_user_options->want_dry_run == false)
-          {
-            confirmed_removals_list =
-              add_removal(confirmed_removals_list, st_target.waste_dest_name);
-            if (confirmed_removals_list_head == NULL)
-              confirmed_removals_list_head = confirmed_removals_list;
-          }
-        }
-        else
-        {
-          /* msg_err_rename() reports errno and exits */
-          int err = errno;
-          release_waste_name(&st_target);
-          errno = err;
-          msg_err_rename(argv[file_arg], st_target.waste_dest_name);
-        }
-        free(st_target.real_path);
-
-    /**
-     * If we get to this point, it means a WASTE folder was found
-     * that matches the file system that file->orig was on.
-     * breaking from the for loop
-     */
-        break;
+        m_status = move_to_waste(cli_arg, path, &target, fallback,
+                                 st_time_var, want_dry_run);
+        trashinfo_failed |= m_status == MOVE_NO_TRASHINFO;
       }
-
-      /* If the file didn't match with a waste folder on the same filesystem,
-       * try the next waste folder */
-      waste_curr = waste_curr->next_node;
     }
+    free(target.real_path);
 
-    if (!waste_curr)
+    if (m_status != MOVE_OK)
     {
-      /* No configured or discovered WASTE matched. Fall back to the
-       * spec trash for this file's filesystem, created on demand:
-       *   - home filesystem  -> the home trash ($XDG_DATA_HOME/Trash),
-       *     which uses absolute paths (fb_mount stays NULL)
-       *   - other filesystem -> the $topdir trash for its mount
-       * Use real_path: g_unix_mount_for() needs an absolute path. */
-      char *fb_mount = NULL;
-      char *fb_trash;
-      struct stat home_st;
-      if (lstat(st_location->home_dir, &home_st) == 0
-          && st_target.dev_num == home_st.st_dev)
-        fb_trash = home_trash_dir_for(st_location->home_dir);
-      else
-        fb_trash =
-          find_topdir_trash(st_target.real_path, get_user_uid_str(),
-                            &fb_mount);
-      char *fb_files = NULL;
-      char *fb_info = NULL;
-      bool fb_ok = false;
-      if (fb_trash != NULL)
-      {
-        fb_files = join_paths(fb_trash, "files");
-        fb_info = join_paths(fb_trash, "info");
-        fb_ok = true;
-        if (path_status(fb_files) == ENOENT
-            && rmw_mkdir(fb_files) != 0)
-          fb_ok = false;
-        if (fb_ok
-            && path_status(fb_info) == ENOENT
-            && rmw_mkdir(fb_info) != 0)
-          fb_ok = false;
-      }
-
-      if (fb_ok && fb_attempted_arg != file_arg)
-      {
-        struct stat fb_st;
-        if (lstat(fb_trash, &fb_st) != 0)
-          fb_ok = false;
-        else
-        {
-          st_waste *new_node = malloc(sizeof *new_node);
-          if (!new_node)
-            fatal_malloc();
-          new_node->parent = fb_trash;
-          new_node->files = fb_files;
-          new_node->info = fb_info;
-          new_node->len_files = strlen(fb_files);
-          new_node->len_info = strlen(fb_info);
-          new_node->media_root = fb_mount;       /* takes ownership */
-          fb_mount = NULL;
-          new_node->removable = false;
-          new_node->no_add = false;
-          new_node->is_ficlone_fs = is_ficlone_fs(fb_trash);
-          new_node->dev_num = fb_st.st_dev;
-          new_node->next_node = NULL;
-
-          if (*waste_head == NULL)
-          {
-            new_node->prev_node = NULL;
-            *waste_head = new_node;
-          }
-          else
-          {
-            st_waste *tail = *waste_head;
-            while (tail->next_node != NULL)
-              tail = tail->next_node;
-            new_node->prev_node = tail;
-            tail->next_node = new_node;
-          }
-
-          verbose_printf(1, "fallback trash: %s\n", fb_trash);
-          fb_attempted_arg = file_arg;
-          free(st_target.real_path);
-          file_arg--;
-          continue;
-        }
-      }
-
-      free(fb_trash);
-      free(fb_files);
-      free(fb_info);
-      free(fb_mount);
-      printf(_(" :'%s' not ReMoved:\n"), argv[file_arg]);
-      /* create_trashinfo() has already reported why */
-      if (claim_failed)
+      printf(_(" :'%s' not ReMoved:\n"), cli_arg);
+      if (trashinfo_failed)
         n_err++;
       else
         printf(_
                ("No WASTE folder defined in '%s' that resides on the same filesystem.\n"),
                st_location->config_file);
-      free(st_target.real_path);
+      continue;
+    }
+
+    verbose_printf(1, "'%s' -> '%s'\n", cli_arg, target.waste_dest_name);
+    removed_files_ctr++;
+    if (!want_dry_run)
+    {
+      confirmed_removals_list =
+        add_removal(confirmed_removals_list, target.waste_dest_name);
+      if (confirmed_removals_list_head == NULL)
+        confirmed_removals_list_head = confirmed_removals_list;
     }
   }
 
@@ -611,54 +576,21 @@ discover_existing_topdir_trashes(st_config *st_config_data,
     if (path_status(n->info_dir) != EEXIST)
       continue;
 
-    bool already = false;
-    for (st_waste *w = st_config_data->st_waste_folder_props_head;
-         w != NULL; w = w->next_node)
-    {
-      if (strcmp(w->parent, n->trash_dir) == 0)
-      {
-        already = true;
-        break;
-      }
-    }
-    if (already)
+    if (find_waste(st_config_data->st_waste_folder_props_head, n->trash_dir))
       continue;
 
     struct stat tst;
     if (lstat(n->trash_dir, &tst) != 0)
       continue;
 
-    st_waste *new_node = malloc(sizeof *new_node);
-    if (!new_node)
+    char *parent = strdup(n->trash_dir);
+    char *files = strdup(n->files_dir);
+    char *info = strdup(n->info_dir);
+    char *media_root = n->mount_path != NULL ? strdup(n->mount_path) : NULL;
+    if (!parent || !files || !info || (n->mount_path != NULL && !media_root))
       fatal_malloc();
-    new_node->parent = strdup(n->trash_dir);
-    new_node->files = strdup(n->files_dir);
-    new_node->info = strdup(n->info_dir);
-    if (!new_node->parent || !new_node->files || !new_node->info)
-      fatal_malloc();
-    new_node->len_files = strlen(new_node->files);
-    new_node->len_info = strlen(new_node->info);
-    new_node->media_root = (n->mount_path != NULL)
-      ? strdup(n->mount_path) : NULL;
-    new_node->removable = false;
-    new_node->no_add = false;
-    new_node->is_ficlone_fs = n->is_ficlone_fs;
-    new_node->dev_num = tst.st_dev;
-    new_node->next_node = NULL;
-
-    st_waste *tail = st_config_data->st_waste_folder_props_head;
-    if (tail == NULL)
-    {
-      new_node->prev_node = NULL;
-      st_config_data->st_waste_folder_props_head = new_node;
-    }
-    else
-    {
-      while (tail->next_node != NULL)
-        tail = tail->next_node;
-      new_node->prev_node = tail;
-      tail->next_node = new_node;
-    }
+    append_waste(&st_config_data->st_waste_folder_props_head, parent, files,
+                 info, media_root, tst.st_dev, n->is_ficlone_fs);
 
     verbose_printf(2, "discovered topdir trash: %s\n", n->trash_dir);
   }
@@ -687,17 +619,7 @@ list_candidate_topdirs(const st_config *st_config_data,
   bool have_header = false;
   for (st_mount_trash *n = mts; n != NULL; n = n->next)
   {
-    bool listed = false;
-    for (st_waste *w = st_config_data->st_waste_folder_props_head;
-         w != NULL; w = w->next_node)
-    {
-      if (strcmp(w->parent, n->trash_dir) == 0)
-      {
-        listed = true;
-        break;
-      }
-    }
-    if (listed)
+    if (find_waste(st_config_data->st_waste_folder_props_head, n->trash_dir))
       continue;
 
     if (!have_header)

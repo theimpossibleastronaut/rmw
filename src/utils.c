@@ -107,6 +107,48 @@ get_user_uid_str(void)
 }
 
 
+st_waste *
+append_waste(st_waste **head, char *parent, char *files, char *info,
+             char *media_root, dev_t dev_num, bool is_ficlone)
+{
+  st_waste *node = malloc(sizeof *node);
+  if (!node)
+    fatal_malloc();
+
+  node->parent = parent;
+  node->files = files;
+  node->info = info;
+  node->len_files = strlen(files);
+  node->len_info = strlen(info);
+  node->media_root = media_root;
+  node->dev_num = dev_num;
+  node->is_ficlone_fs = is_ficlone;
+  node->removable = false;
+  node->no_add = false;
+  node->prev_node = NULL;
+  node->next_node = NULL;
+
+  st_waste **link = head;
+  while (*link != NULL)
+  {
+    node->prev_node = *link;
+    link = &(*link)->next_node;
+  }
+  *link = node;
+
+  return node;
+}
+
+
+st_waste *
+find_waste(st_waste *head, const char *parent)
+{
+  while (head != NULL && strcmp(head->parent, parent) != 0)
+    head = head->next_node;
+  return head;
+}
+
+
 void
 dispose_waste(st_waste *node)
 {
