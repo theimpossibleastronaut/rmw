@@ -1,4 +1,4 @@
-# rmw-0.10.0
+# rmw-0.11.0-dev
 ## Description
 
 rmw (ReMove to Waste) is a safe-remove and restore utility for the command
