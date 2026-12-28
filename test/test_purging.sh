@@ -212,8 +212,9 @@ if [ -n "$STRACE" ]; then
   echo "  == a purge during a removal must not lose the .trashinfo"
   # Hold the move for 2 seconds; the .trashinfo already exists by then
   echo "slow" > "${RMW_FAKE_HOME}/slow_move"
+  # Under faketime (which uses LD_PRELOAD), strace's delay would never end
   # shellcheck disable=SC2086
-  "$STRACE" -o /dev/null -e 'trace=/^rename' \
+  env -u LD_PRELOAD "$STRACE" -o /dev/null -e 'trace=/^rename' \
     -e 'inject=/^rename:delay_enter=2000000' \
     $RMW_TEST_CMD_STRING "${RMW_FAKE_HOME}/slow_move" &
   tries=0
