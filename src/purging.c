@@ -228,7 +228,7 @@ get_purge_target(char *purge_target, const char *tinfo_d_name,
   sn_check(snprintf(temp, sizeof temp, "%s", tinfo_d_name), sizeof temp);
   truncate_str(temp, len_trashinfo_ext);        /* acquire the (basename - trashinfo extension) */
   char *path = join_paths(files_dir, temp);
-  strcpy(purge_target, path);
+  sn_check(snprintf(purge_target, PATH_MAX, "%s", path), PATH_MAX);
   free(path);
   return;
 }

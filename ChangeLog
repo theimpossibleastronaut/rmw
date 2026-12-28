@@ -4,6 +4,8 @@ rmw (in-progress):
     overwrites any of them (#588)
   * the .trashinfo file is now created before the item is moved. If it cannot
     be created, the item is not moved to that waste folder
+  * bugfix: fix a buffer overflow when restoring an item whose .trashinfo has
+    a very long path, and a similar unchecked copy when purging
 
 2026-07-29
 

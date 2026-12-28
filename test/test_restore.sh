@@ -170,4 +170,18 @@ test -d "${RMW_FAKE_HOME}/trailing_slash_test"
 test -f "${RMW_FAKE_HOME}/trailing_slash_test/canary"
 test ! -d "${RMW_FAKE_HOME}/trailing_slash_test/trailing_slash_test"
 
+echo "$SEPARATOR"
+echo "A Path longer than PATH_MAX must be refused, not overflow the buffer"
+touch "${PRIMARY_WASTE_DIR}/files/long_path"
+{
+  printf '[Trash Info]\nPath='
+  printf '/%07000d\n' 0
+  printf 'DeletionDate=2026-01-01T00:00:00\n'
+} > "${PRIMARY_WASTE_DIR}/info/long_path.trashinfo"
+result=0
+${RMW_TEST_CMD_STRING} -z "${PRIMARY_WASTE_DIR}/files/long_path" || result=$?
+# EBUF in src/globals.h
+test "$result" -eq 11
+test -f "${PRIMARY_WASTE_DIR}/files/long_path"
+
 exit 0

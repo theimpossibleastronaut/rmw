@@ -140,7 +140,7 @@ restore(const char *src, st_time *st_time_var,
      * to dest (thereby making the entire path absolute for restoration.
      */
     char dest[PATH_MAX];
-    strcpy(dest, _dest);
+    sn_check(snprintf(dest, sizeof dest, "%s", _dest), sizeof dest);
     if (*_dest != '/')
     {
       gchar *media_root = g_path_get_dirname(waste_parent);
