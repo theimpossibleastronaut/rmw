@@ -193,6 +193,13 @@ $RMW_TEST_CMD_STRING -u
 test -f "$dup_dir/before"
 test -f "$dup_dir/after"
 
+echo "  == a trailing space is part of the file name"
+echo "no space" > "$dup_dir/space"
+echo "one space" > "$dup_dir/space "
+$RMW_TEST_CMD_STRING "$dup_dir/space "
+test "$(cat "$dup_dir/space")" = "no space"
+test "$(cat "$PRIMARY_WASTE_DIR/files/space ")" = "one space"
+
 # root ignores the directory permissions
 if [ "$(id -u)" -ne 0 ]; then
   echo "  == a failed move must not leave a .trashinfo or end the run"

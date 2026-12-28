@@ -15,6 +15,8 @@ rmw (in-progress):
     the number of errors, which a shell could see as 0
   * bugfix: for an orphan in a trash folder at the top of a mounted drive, -o
     now writes a relative path to the .trashinfo file
+  * bugfix: spaces at the end of a file name are no longer ignored. If "name"
+    and "name " both existed, rmw "name " removed "name"
 
 2026-07-29
 

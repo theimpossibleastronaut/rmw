@@ -314,7 +314,6 @@ void
 trim_char(const int c, char *str)
 {
   char *p = str;
-  trim_whitespace(p);
   if (*p == '\0')
     return;
 
@@ -453,9 +452,12 @@ test_join_paths(void)
 void
 test_trim_char(void)
 {
-  char foo[] = "Hello Worldd    ";
+  char foo[] = "Hello Worldd";
   trim_char('d', foo);
   assert(strcmp(foo, "Hello Worl") == 0);
+  strcpy(foo, "name /");
+  trim_char('/', foo);
+  assert(strcmp(foo, "name ") == 0);
   *foo = '\0';
   trim_char('/', foo);
   assert(*foo == '\0');
