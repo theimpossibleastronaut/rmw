@@ -89,6 +89,8 @@ is_time_to_purge(st_time *st_time_var, const char *file)
 /*!
  * Get the time a file was rmw'ed by reading the corresponding trashinfo
  * file. Called from purge()
+ *
+ * @return 0 if the date can't be read
  */
 static time_t
 get_then_time(const char *tinfo_file)
@@ -99,9 +101,12 @@ get_then_time(const char *tinfo_file)
   {
     struct tm tm_then;
     memset(&tm_then, 0, sizeof(struct tm));
-    strptime(raw_deletion_date, "%Y-%m-%dT%H:%M:%S", &tm_then);
+    const char *end =
+      strptime(raw_deletion_date, "%Y-%m-%dT%H:%M:%S", &tm_then);
+    bool is_valid = end != NULL && *end == '\0';
     free(raw_deletion_date);
-    return mktime(&tm_then);
+    if (is_valid)
+      return mktime(&tm_then);
   }
   diag(DIAG_ERR, "while getting deletion date from %s.\n", tinfo_file);
   return 0;

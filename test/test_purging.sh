@@ -196,6 +196,18 @@ cmp_substr "$output" "3 items purged"
 # But I've patched rmw so the error won't happen anymore.
 
 echo "$SEPARATOR"
+echo "  == an item with an unreadable deletion date must not be purged"
+for date in 2020-01-01T00:00:00 2020-13-45Txx:00:00 2020-01-01T00:00:0x; do
+  touch "${PRIMARY_WASTE_DIR}/files/$date"
+  printf '[Trash Info]\nPath=/tmp/x\nDeletionDate=%s\n' "$date" \
+    > "${PRIMARY_WASTE_DIR}/info/$date.trashinfo"
+done
+$RMW_TEST_CMD_STRING -g
+test ! -e "${PRIMARY_WASTE_DIR}/files/2020-01-01T00:00:00"
+test -f "${PRIMARY_WASTE_DIR}/files/2020-13-45Txx:00:00"
+test -f "${PRIMARY_WASTE_DIR}/files/2020-01-01T00:00:0x"
+
+echo "$SEPARATOR"
 if [ -n "$STRACE" ]; then
   echo "  == a purge during a removal must not lose the .trashinfo"
   # Hold the move for 2 seconds; the .trashinfo already exists by then

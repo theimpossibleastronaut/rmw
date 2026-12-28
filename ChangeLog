@@ -21,6 +21,8 @@ rmw (in-progress):
     list file has a new format; rmw can still read the old one
   * bugfix: an invalid % code in a .trashinfo file no longer stops the other
     items from being restored
+  * bugfix: an item is no longer purged if the deletion date in its .trashinfo
+    file is invalid
 
 2026-07-29
 
