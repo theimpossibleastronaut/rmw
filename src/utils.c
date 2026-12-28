@@ -248,10 +248,7 @@ escape_url(const char *str)
 char *
 unescape_url(const char *str)
 {
-  char *result = (char *) g_uri_unescape_string(str, NULL);
-  if (!result)
-    fatal_malloc();
-  return result;
+  return g_uri_unescape_string(str, NULL);
 }
 
 

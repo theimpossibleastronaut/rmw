@@ -141,10 +141,7 @@ validate_and_get_value(const char *file, ti_key key)
           if (val_ptr)
           {
             val_ptr++;          /* move past the '=' sign */
-            char *unescaped_path = unescape_url(val_ptr);
-            if (!unescaped_path)
-              fatal_malloc();
-            key_value = unescaped_path;
+            key_value = unescape_url(val_ptr);
           }
         }
         break;

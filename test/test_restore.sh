@@ -187,4 +187,19 @@ test "$result" -eq 1
 test -f "${PRIMARY_WASTE_DIR}/files/long_path"
 test -f "${RMW_FAKE_HOME}/after_long_path"
 
+echo "$SEPARATOR"
+echo "An invalid % escape in Path must not stop other items from being restored"
+touch "${PRIMARY_WASTE_DIR}/files/bad_escape"
+printf '[Trash Info]\nPath=/%%zz\nDeletionDate=2026-01-01T00:00:00\n' \
+  > "${PRIMARY_WASTE_DIR}/info/bad_escape.trashinfo"
+touch "${RMW_FAKE_HOME}/after_bad_escape"
+${RMW_TEST_CMD_STRING} "${RMW_FAKE_HOME}/after_bad_escape"
+result=0
+output="$(${RMW_TEST_CMD_STRING} -z "${PRIMARY_WASTE_DIR}/files/bad_escape" \
+  "${PRIMARY_WASTE_DIR}/files/after_bad_escape" 2>&1)" || result=$?
+test "$result" -eq 1
+cmp_substr "$output" "bad_escape.trashinfo' is incorrect"
+test -f "${PRIMARY_WASTE_DIR}/files/bad_escape"
+test -f "${RMW_FAKE_HOME}/after_bad_escape"
+
 exit 0

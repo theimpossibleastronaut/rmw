@@ -68,6 +68,9 @@ bool user_verify(void);
 
 char *escape_url(const char *str);
 
+/*!
+ * @return an allocated string, or NULL if str has an invalid escape sequence
+ */
 char *unescape_url(const char *str);
 
 bool isdotdir(const char *dir);

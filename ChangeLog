@@ -19,6 +19,8 @@ rmw (in-progress):
     and "name " both existed, rmw "name " removed "name"
   * bugfix: -u can now restore an item with a newline in its name. The undo
     list file has a new format; rmw can still read the old one
+  * bugfix: an invalid % code in a .trashinfo file no longer stops the other
+    items from being restored
 
 2026-07-29
 
