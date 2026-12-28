@@ -199,6 +199,27 @@ echo "one space" > "$dup_dir/space "
 $RMW_TEST_CMD_STRING "$dup_dir/space "
 test "$(cat "$dup_dir/space")" = "no space"
 test "$(cat "$PRIMARY_WASTE_DIR/files/space ")" = "one space"
+$RMW_TEST_CMD_STRING -u
+test "$(cat "$dup_dir/space ")" = "one space"
+
+echo "  == undo restores a name that contains a newline"
+newline_name="$(printf 'new\nline')"
+touch "$dup_dir/$newline_name" "$dup_dir/after_newline"
+$RMW_TEST_CMD_STRING "$dup_dir/$newline_name" "$dup_dir/after_newline"
+test "$($RMW_TEST_CMD_STRING -m)" = "$PRIMARY_WASTE_DIR/files/$newline_name
+$PRIMARY_WASTE_DIR/files/after_newline"
+$RMW_TEST_CMD_STRING -u
+test -f "$dup_dir/$newline_name"
+test -f "$dup_dir/after_newline"
+
+echo "  == undo reads a list written by rmw 0.10.0 or earlier"
+touch "$dup_dir/old_1" "$dup_dir/old_2"
+$RMW_TEST_CMD_STRING "$dup_dir/old_1" "$dup_dir/old_2"
+printf '%s\n' "$PRIMARY_WASTE_DIR/files/old_1" \
+  "$PRIMARY_WASTE_DIR/files/old_2" > "$XDG_DATA_HOME/rmw/mrl"
+$RMW_TEST_CMD_STRING -u
+test -f "$dup_dir/old_1"
+test -f "$dup_dir/old_2"
 
 # root ignores the directory permissions
 if [ "$(id -u)" -ne 0 ]; then

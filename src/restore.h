@@ -61,5 +61,5 @@ restore_select(st_waste * waste_head, st_time * st_time_var,
 
 int
 undo_last_rmw(st_time * st_time_var, const
-              rmw_options * cli_user_options, char *mrl_contents, st_waste
+              rmw_options * cli_user_options, const GPtrArray * items, st_waste
               * waste_head, GString * failed);

@@ -34,6 +34,28 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 static char *home_trash_dir_for(const char *home_dir);
 
 
+/*!
+ * Split the contents of the mrl file into items. Each one ends with a null
+ * byte, or with a newline if rmw 0.10.0 or earlier wrote the file.
+ *
+ * @param[in,out] contents the returned array points into it
+ */
+static GPtrArray *
+split_mrl(char *contents, const gsize len)
+{
+  if (memchr(contents, '\0', len) == NULL)
+    g_strdelimit(contents, "\n", '\0');
+
+  GPtrArray *items = g_ptr_array_new();
+  for (char *item = contents; item < contents + len;
+       item += strlen(item) + 1)
+    if (*item != '\0')
+      g_ptr_array_add(items, item);
+
+  return items;
+}
+
+
 static int
 process_mrl(st_waste *waste_head,
             st_time *st_time_var,
@@ -44,10 +66,10 @@ process_mrl(st_waste *waste_head,
     MRL_IS_EMPTY = 10,
   };
   char *contents = NULL;
-  bool backwards_compat_empty_header = false;
+  gsize len = 0;
 
   GError *error = NULL;
-  if (!g_file_get_contents(mrl_file, &contents, NULL, &error))
+  if (!g_file_get_contents(mrl_file, &contents, &len, &error))
   {
     if (g_error_matches(error, G_FILE_ERROR, G_FILE_ERROR_NOENT))
     {
@@ -60,14 +82,17 @@ process_mrl(st_waste *waste_head,
     return -1;
   }
 
+  /* Older versions wrote this instead of deleting the file */
   if (strcmp(contents, "[Empty]\n") == 0)
-    backwards_compat_empty_header = true;
+    len = 0;
 
+  GPtrArray *items = split_mrl(contents, len);
   int res = 0;
 
   if (cli_user_options->most_recent_list)
   {
-    printf("%s", contents);
+    for (guint i = 0; i < items->len; i++)
+      puts(g_ptr_array_index(items, i));
     if (cli_user_options->want_undo)
       puts(_
            ("Skipping --undo-last because --most-recent-list was requested"));
@@ -75,9 +100,8 @@ process_mrl(st_waste *waste_head,
   else
   {
     GString *failed = g_string_new(NULL);
-    if (backwards_compat_empty_header == false
-        && undo_last_rmw(st_time_var, cli_user_options, contents, waste_head,
-                         failed) != 0)
+    if (undo_last_rmw(st_time_var, cli_user_options, items, waste_head,
+                      failed) != 0)
       res = EXIT_FAILURE;
 
     if (cli_user_options->want_dry_run == false)
@@ -98,6 +122,7 @@ process_mrl(st_waste *waste_head,
     g_string_free(failed, TRUE);
   }
 
+  g_ptr_array_free(items, TRUE);
   g_free(contents);
   return res;
 }
@@ -142,7 +167,7 @@ create_undo_file(st_removed *removals_head, const char *mrl_file)
     st_removed *st_removals_list = removals_head;
     while (st_removals_list != NULL)
     {
-      fprintf(fp, "%s\n", st_removals_list->file);
+      fprintf(fp, "%s%c", st_removals_list->file, '\0');
       st_removals_list = st_removals_list->next_node;
     }
     close_file(&fp, mrl_file, __func__);

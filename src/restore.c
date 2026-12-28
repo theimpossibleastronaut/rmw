@@ -684,26 +684,24 @@ restore_select(st_waste *waste_head, st_time *st_time_var,
 
 /*!
  * Restores files from the mrl
- * @param[out] failed the lines for items that couldn't be restored
+ * @param[in] items the paths of the items in the waste folders
+ * @param[out] failed the items that couldn't be restored, each followed by a
+ *   null byte
  */
 int
 undo_last_rmw(st_time *st_time_var, const
-              rmw_options *cli_user_options, char *mrl_contents, st_waste
+              rmw_options *cli_user_options, const GPtrArray *items, st_waste
               *waste_head, GString *failed)
 {
-  char contents_copy[strlen(mrl_contents) + 1];
-  strcpy(contents_copy, mrl_contents);
-  char *line = strtok(contents_copy, "\n");
   int r = 0;
-  while (line != NULL)
+  for (guint i = 0; i < items->len; i++)
   {
-    trim_whitespace(line);
-    if (restore(line, st_time_var, cli_user_options, waste_head) != 0)
+    const char *item = g_ptr_array_index(items, i);
+    if (restore(item, st_time_var, cli_user_options, waste_head) != 0)
     {
       r++;
-      g_string_append_printf(failed, "%s\n", line);
+      g_string_append_len(failed, item, strlen(item) + 1);
     }
-    line = strtok(NULL, "\n");
   }
 
   return r;

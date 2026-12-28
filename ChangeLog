@@ -17,6 +17,8 @@ rmw (in-progress):
     now writes a relative path to the .trashinfo file
   * bugfix: spaces at the end of a file name are no longer ignored. If "name"
     and "name " both existed, rmw "name " removed "name"
+  * bugfix: -u can now restore an item with a newline in its name. The undo
+    list file has a new format; rmw can still read the old one
 
 2026-07-29
 
