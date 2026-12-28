@@ -115,7 +115,7 @@ Auto-format with: `indent -ci2 -bl -bli0 -nut -npcs`
 | Struct | Defined in | Purpose |
 |--------|-----------|---------|
 | `st_waste` | `trashinfo.h` | Linked list node for a waste directory; holds `parent`, `info`, `files` subdirs, `dev_num`, `media_root`, `removable`, `no_add`, `is_ficlone_fs` |
-| `rmw_target` | `trashinfo.h` | A file being rmw'd: `real_path`, `base_name`, `waste_dest_name`, `is_duplicate` |
+| `rmw_target` | `trashinfo.h` | A file being rmw'd: `real_path`, `base_name`, `waste_dest_name`, `info_dest_name` |
 | `st_config` | `config_rmw.h` | Parsed config: `st_waste_folder_props_head` list, `expire_age`, `force_required`, `uid` |
 | `rmw_options` | `parse_cli_options.h` | All CLI flags (restore, purge, list, dry-run, etc.) |
 | `st_time` | `time_rmw.h` | Time state: `now`, `deletion_date`, format strings |

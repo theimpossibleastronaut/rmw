@@ -96,11 +96,8 @@ typedef struct
    * exists in the WASTE folder */
   char waste_dest_name[PATH_MAX];
 
-  /** Is <tt>true</tt> if the file exists in the destination WASTE/files folder,
-   * false otherwise. If it's a duplicate, a string based on the current time
-   * will be appended to \ref dest_name
-   */
-  bool is_duplicate;
+  /** The .trashinfo file that corresponds to \ref waste_dest_name */
+  char info_dest_name[PATH_MAX];
 } rmw_target;
 
 extern const struct trashinfo_template
@@ -111,6 +108,23 @@ extern const struct trashinfo_template
 } trashinfo_template;
 
 
+/*!
+ * Get the unescaped path to record in the .trashinfo. For a top-level
+ * (media_root) waste folder, the spec wants it relative to the mount.
+ *
+ * @return a pointer into \ref rmw_target.real_path, or NULL if the file isn't
+ *   under the waste folder's media_root (e.g. it is on a bind mount of the same
+ *   device), in which case that waste folder can't be used for it
+ */
+const char *get_trashinfo_path(const rmw_target * target,
+                               const st_waste * waste);
+
+/*!
+ * Create \ref rmw_target.info_dest_name, which must not exist yet.
+ *
+ * @return 0 on success, EEXIST (with no message printed) if the file already
+ *   exists, or another non-zero value on error, after printing a message
+ */
 int
 create_trashinfo(rmw_target * st_f_props, st_waste * waste_curr,
                  st_time * st_time_var);

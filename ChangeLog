@@ -1,5 +1,9 @@
 
 rmw (in-progress):
+  * bugfix: trashing or restoring several items that share a name no longer
+    overwrites any of them (#588)
+  * the .trashinfo file is now created before the item is moved. If it cannot
+    be created, the item is not moved to that waste folder
 
 2026-07-29
 

@@ -18,6 +18,7 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include <fcntl.h>
 #include <stdint.h>
 
 #include "trashinfo.h"
@@ -31,62 +32,48 @@ const struct trashinfo_template trashinfo_template =
   { "[Trash Info]", "Path=", "DeletionDate=" };
 
 
+const char *
+get_trashinfo_path(const rmw_target *target, const st_waste *waste)
+{
+  const char *path = target->real_path;
+  if (waste->media_root == NULL || waste->dev_num != target->dev_num)
+    return path;
+
+  /* The root directory is the only media_root that ends with a slash */
+  if (strcmp(waste->media_root, "/") == 0)
+    return path + 1;
+
+  size_t len = strlen(waste->media_root);
+  if (strncmp(path, waste->media_root, len) != 0
+      || (path[len] != '/' && path[len] != '\0'))
+    return NULL;
+
+  return path[len] == '/' ? path + len + 1 : path + len;
+}
+
+
 int
 create_trashinfo(rmw_target *st_f_props, st_waste *waste_curr,
                  st_time *st_time_var)
 {
-  char *tmp_final_info_dest =
-    join_paths(waste_curr->info, st_f_props->base_name);
+  const char *final_info_dest = st_f_props->info_dest_name;
+  const char *path = get_trashinfo_path(st_f_props, waste_curr);
+  if (path == NULL)
+    diag_fatal(EXIT_FAILURE, "'%s' is not under media root '%s'\n",
+               st_f_props->real_path, waste_curr->media_root);
 
-  size_t req_len =
-    strlen(tmp_final_info_dest) + len_trashinfo_ext +
-    (st_f_props->is_duplicate ? (LEN_MAX_TIME_STR_SUFFIX - 1) : 0) + 1;
-  bufchk_len(req_len, PATH_MAX, __func__, __LINE__);
-  if (!(tmp_final_info_dest = realloc(tmp_final_info_dest, req_len)))
-    fatal_malloc();
-  char final_info_dest[req_len];
+  /* O_EXCL makes creating the .trashinfo an atomic claim on the name */
+  int fd = open(final_info_dest, O_WRONLY | O_CREAT | O_EXCL, 0666);
+  if (fd == -1 && errno == EEXIST)
+    return EEXIST;
 
-  if (st_f_props->is_duplicate)
-    strcat(tmp_final_info_dest, st_time_var->suffix_added_dup_exists);
-
-  strcat(tmp_final_info_dest, trashinfo_ext);
-  strcpy(final_info_dest, tmp_final_info_dest);
-  free(tmp_final_info_dest);
-
-  FILE *fp = fopen(final_info_dest, "w");
+  FILE *fp = fd == -1 ? NULL : fdopen(fd, "w");
   if (fp != NULL)
   {
     /* Worst case scenario: whole path is escaped, so 3 chars per
      * actual character
      **/
-    /* For a top-level (media_root) waste folder the spec wants a path
-       relative to the mount. Strip media_root from the real path BEFORE
-       escaping, so a mount path containing bytes that get percent-escaped
-       (a space, non-ASCII, ...) can't desync a byte offset. */
-    const char *rel = st_f_props->real_path;
-    if (waste_curr->media_root != NULL
-        && waste_curr->dev_num == st_f_props->dev_num)
-    {
-      size_t mr_len = strlen(waste_curr->media_root);
-      bool under_root = strcmp(waste_curr->media_root, "/") == 0;
-      if (strncmp(rel, waste_curr->media_root, mr_len) == 0
-          && (under_root || rel[mr_len] == '/' || rel[mr_len] == '\0'))
-      {
-        rel += mr_len;
-        if (*rel == '/')
-          rel++;
-      }
-      else
-      {
-        close_file(&fp, final_info_dest, __func__);
-        if (unlink(final_info_dest) != 0)
-          diag(DIAG_ERR, "unlink: %s\n", strerror(errno));
-        diag_fatal(EXIT_FAILURE, "'%s' is not under media root '%s'\n",
-                   st_f_props->real_path, waste_curr->media_root);
-      }
-    }
-
-    char *escaped_path = escape_url(rel);
+    char *escaped_path = escape_url(path);
 
     fprintf(fp, "%s\n%s%s\n%s%s\n", trashinfo_template.header,
             trashinfo_template.path_key, escaped_path,
@@ -107,8 +94,9 @@ create_trashinfo(rmw_target *st_f_props, st_waste *waste_curr,
   }
   else
   {
+    int err = errno;
     open_err(final_info_dest, __func__);
-    return errno;
+    return err;
   }
 }
 

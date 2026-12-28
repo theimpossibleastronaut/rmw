@@ -126,5 +126,89 @@ cmp_substr "$($RMW_TEST_CMD_STRING '')" \
 output=$($RMW_TEST_CMD_STRING "${RMW_FAKE_HOME}")
 cmp_substr "$output" "Skipping"
 
+echo "$SEPARATOR"
+echo "  == items sharing a basename must each get a unique name (#588)"
+dup_dir="${RMW_FAKE_HOME}/dups"
+for i in 1 2 3 4; do
+  mkdir -p "$dup_dir/$i/dupdir"
+  echo "content-$i" > "$dup_dir/$i/dupfile"
+  echo "content-$i" > "$dup_dir/$i/dupdir/f"
+done
+$RMW_TEST_CMD_STRING "$dup_dir"/*/dupfile
+$RMW_TEST_CMD_STRING "$dup_dir"/*/dupdir
+
+# Separate invocations, most of them within the same second
+for i in 5 6 7 8; do
+  mkdir -p "$dup_dir/$i"
+  echo "content-$i" > "$dup_dir/$i/dupfile"
+  $RMW_TEST_CMD_STRING "$dup_dir/$i/dupfile"
+done
+
+for i in 1 2 3 4 5 6 7 8; do
+  waste_file="$(grep -lx "content-$i" "$PRIMARY_WASTE_DIR"/files/dupfile*)"
+  grep -q "^Path=.*/dups/$i/dupfile$" \
+    "$PRIMARY_WASTE_DIR/info/$(basename "$waste_file").trashinfo"
+done
+for i in 1 2 3 4; do
+  waste_file="$(grep -lx "content-$i" "$PRIMARY_WASTE_DIR"/files/dupdir*/f)"
+  grep -q "^Path=.*/dups/$i/dupdir$" \
+    "$PRIMARY_WASTE_DIR/info/$(basename "$(dirname "$waste_file")").trashinfo"
+done
+
+echo "  == simultaneous runs must not claim the same name"
+for i in 1 2 3 4 5 6 7 8; do
+  echo "parallel-$i" > "$dup_dir/$i/parallel"
+done
+for i in 1 2 3 4 5 6 7 8; do
+  $RMW_TEST_CMD_STRING "$dup_dir/$i/parallel" &
+done
+wait
+for i in 1 2 3 4 5 6 7 8; do
+  waste_file="$(grep -lx "parallel-$i" "$PRIMARY_WASTE_DIR"/files/parallel*)"
+  grep -q "^Path=.*/dups/$i/parallel$" \
+    "$PRIMARY_WASTE_DIR/info/$(basename "$waste_file").trashinfo"
+done
+
+echo "  == a file stays put if its .trashinfo can't be created"
+# Valid as a file name, but too long once .trashinfo is appended
+long_name="$(printf '%0250d' 0)"
+touch "$dup_dir/$long_name"
+if output="$($RMW_TEST_CMD_STRING "$dup_dir/$long_name" 2>&1)"; then
+  exit 1
+fi
+if cmp_substr "$output" "No WASTE folder defined"; then
+  exit 1
+fi
+test -f "$dup_dir/$long_name"
+test ! -e "$PRIMARY_WASTE_DIR/files/$long_name"
+
+# root ignores the directory permissions
+if [ "$(id -u)" -ne 0 ]; then
+  echo "  == a failed move must not leave a .trashinfo"
+  mkdir "$dup_dir/read_only"
+  touch "$dup_dir/read_only/unmovable"
+  chmod a-w "$dup_dir/read_only"
+  $RMW_TEST_CMD_STRING "$dup_dir/read_only/unmovable" || true
+  chmod u+w "$dup_dir/read_only"
+  test -f "$dup_dir/read_only/unmovable"
+  test ! -e "$PRIMARY_WASTE_DIR/info/unmovable.trashinfo"
+fi
+
+echo "  == restoring several items to one path must not overwrite any"
+for i in 1 2 3 4; do
+  echo "restore-$i" > "$dup_dir/same"
+  $RMW_TEST_CMD_STRING "$dup_dir/same"
+done
+$RMW_TEST_CMD_STRING -z "$PRIMARY_WASTE_DIR"/files/same*
+for i in 1 2 3 4; do
+  grep -qx "restore-$i" "$dup_dir"/same*
+done
+
+echo "  == a leftover .trashinfo must not be overwritten"
+echo "keep" > "$PRIMARY_WASTE_DIR/info/leftover.trashinfo"
+touch "$dup_dir/leftover"
+$RMW_TEST_CMD_STRING "$dup_dir/leftover"
+test "$(cat "$PRIMARY_WASTE_DIR/info/leftover.trashinfo")" = "keep"
+
 echo "Basic tests passed"
 exit 0

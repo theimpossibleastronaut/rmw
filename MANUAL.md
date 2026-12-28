@@ -134,7 +134,8 @@ It can also purge items after a set number of days.
     When restoring an item, if a file or directory with the same name
     already exists at the destination, the item being restored will have a
     time/date string (formatted as "_%H%M%S-%y%m%d") appended to it
-    (e.g. 'foo_164353-210508').
+    (e.g. 'foo_164353-210508'). If that name is also taken, a number is
+    added after it (e.g. 'foo_164353-210508_2').
 
 `-s`, `--select`
 : select files from list to restore
@@ -265,6 +266,8 @@ When rmw'ing an item, if a file or directory with the same name already
 exists in the waste (or trash) directory, it will not be overwritten;
 instead, the current file being rmw'ed will have a time/date string
 (formatted as "_%H%M%S-%y%m%d") appended to it (e.g. 'foo_164353-210508').
+If that name is also taken, a number is added after it (e.g.
+'foo_164353-210508_2').
 
 ## REMOVABLE MEDIA
 

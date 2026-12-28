@@ -34,63 +34,6 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 static char *home_trash_dir_for(const char *home_dir);
 
 
-/*!
- * Assigns a time string to *tm_str based on the format requested
- */
-static void
-set_time_string(char *tm_str, const size_t len, const char *format,
-                time_t time_t_now)
-{
-  struct tm result;
-  if (localtime_r(&time_t_now, &result) == NULL)
-    diag_fatal(EXIT_FAILURE,
-               "localtime_r() failed for time_t value beyond 32-bit limit.\n");
-  strftime(tm_str, len, format, &result);
-  trim_whitespace(tm_str);
-
-  return;
-}
-
-/*!
- * Returns a formatted string based on whether or not
- * a fake year is requested at runtime. If a fake-year is not requested,
- * the returned string will be based on the local-time of the user's system.
- */
-static void
-set_which_deletion_date(char *format)
-{
-  char *fake_year = getenv("RMW_FAKE_YEAR");
-  bool valid_value = false;
-  if (fake_year != NULL)
-  {
-    valid_value = strcasecmp(fake_year, "true") == 0;
-    puts("RMW_FAKE_YEAR:true");
-  }
-  sn_check(snprintf
-           (format, LEN_MAX_DELETION_DATE, "%s",
-            valid_value ? "1999-%m-%dT%T" : "%FT%T"), LEN_MAX_DELETION_DATE);
-
-  return;
-}
-
-
-void
-init_time_vars(st_time *x)
-{
-  x->now = time(NULL);
-  // x->now = 0x80000000;
-
-  set_which_deletion_date(x->t_fmt);
-
-  set_time_string(x->deletion_date, LEN_MAX_DELETION_DATE, x->t_fmt, x->now);
-
-  set_time_string(x->suffix_added_dup_exists,
-                  LEN_MAX_TIME_STR_SUFFIX, "_%H%M%S-%y%m%d", x->now);
-
-  return;
-}
-
-
 static int
 process_mrl(st_waste *waste_head,
             st_time *st_time_var,
@@ -234,6 +177,59 @@ list_waste_folders(st_waste *waste_head)
   return;
 }
 
+/*!
+ * Find a name that is unused in both waste->files and waste->info, and claim
+ * it by creating the .trashinfo (only the name is chosen for a dry run).
+ *
+ * @return 0 on success, otherwise the error from create_trashinfo()
+ */
+static int
+claim_waste_name(rmw_target *target, st_waste *waste, st_time *st_time_var,
+                 const bool want_dry_run)
+{
+  char *files_path = join_paths(waste->files, target->base_name);
+  char *info_path = join_paths(waste->info, target->base_name);
+  char suffix[LEN_MAX_DUP_SUFFIX];
+  unsigned int n = 0;
+  int result;
+
+  do
+  {
+    set_dup_suffix(suffix, st_time_var, n++);
+    sn_check(snprintf(target->waste_dest_name, sizeof target->waste_dest_name,
+                      "%s%s", files_path, suffix),
+             sizeof target->waste_dest_name);
+    sn_check(snprintf(target->info_dest_name, sizeof target->info_dest_name,
+                      "%s%s%s", info_path, suffix, trashinfo_ext),
+             sizeof target->info_dest_name);
+
+    if (path_status(target->waste_dest_name) == EEXIST)
+      result = EEXIST;
+    else if (want_dry_run)
+      result = path_status(target->info_dest_name) == EEXIST ? EEXIST : 0;
+    else
+      result = create_trashinfo(target, waste, st_time_var);
+  }
+  while (result == EEXIST);
+
+  free(files_path);
+  free(info_path);
+  return result;
+}
+
+/*!
+ * Remove the .trashinfo made by claim_waste_name() after a failed move. It is
+ * kept if the move left a copy in the waste folder, as ficlone_move() does
+ * when a directory was copied but the original could not be fully removed.
+ */
+static void
+release_waste_name(const rmw_target *target)
+{
+  if (path_status(target->waste_dest_name) == ENOENT
+      && unlink(target->info_dest_name) != 0)
+    diag(DIAG_ERR, "unlink: %s\n", strerror(errno));
+}
+
 static int
 remove_to_waste(const int argc,
                 char *const argv[],
@@ -357,6 +353,7 @@ damage of 5000 hp. You feel satisfied.\n"));
      * happens (provided all the tests are passed.
      */
     bool src_is_ficlone = is_ficlone_fs(arg);
+    bool claim_failed = false;
     waste_curr = *waste_head;
     while (waste_curr != NULL)
     {
@@ -369,23 +366,18 @@ damage of 5000 hp. You feel satisfied.\n"));
       if (waste_curr->dev_num == st_target.dev_num ||
           (waste_curr->is_ficlone_fs && src_is_ficlone))
       {
-        char *tmp_str = join_paths(waste_curr->files, st_target.base_name);
-        // *st_target.waste_dest_name = '\0';
-        strcpy(st_target.waste_dest_name, tmp_str);
-        free(tmp_str);
-        tmp_str = NULL;
-
-        /* If a duplicate file exists
-         */
-        if ((st_target.is_duplicate =
-             (path_status(st_target.waste_dest_name)) == EEXIST))
+        if (get_trashinfo_path(&st_target, waste_curr) == NULL)
         {
-          // append a time string
-          bufchk_len(strlen(st_target.waste_dest_name) +
-                     LEN_MAX_TIME_STR_SUFFIX,
-                     sizeof st_target.waste_dest_name, __func__, __LINE__);
-          strcat(st_target.waste_dest_name,
-                 st_time_var->suffix_added_dup_exists);
+          waste_curr = waste_curr->next_node;
+          continue;
+        }
+
+        if (claim_waste_name(&st_target, waste_curr, st_time_var,
+                             cli_user_options->want_dry_run) != 0)
+        {
+          claim_failed = true;
+          waste_curr = waste_curr->next_node;
+          continue;
         }
 
         int r_result = 0;
@@ -399,6 +391,7 @@ damage of 5000 hp. You feel satisfied.\n"));
             r_result = ficlone_move(src, dst);
             if (r_result != 0)
             {
+              release_waste_name(&st_target);
               waste_curr = waste_curr->next_node;
               continue;
             }
@@ -417,6 +410,7 @@ damage of 5000 hp. You feel satisfied.\n"));
                 r_result = ficlone_move(src, dst);
               if (r_result != 0)
               {
+                release_waste_name(&st_target);
                 waste_curr = waste_curr->next_node;
                 continue;
               }
@@ -432,18 +426,22 @@ damage of 5000 hp. You feel satisfied.\n"));
           removed_files_ctr++;
 
           if (cli_user_options->want_dry_run == false)
-            if (!create_trashinfo(&st_target, waste_curr, st_time_var))
-            {
-              free(st_target.real_path);
-              confirmed_removals_list =
-                add_removal(confirmed_removals_list,
-                            st_target.waste_dest_name);
-              if (confirmed_removals_list_head == NULL)
-                confirmed_removals_list_head = confirmed_removals_list;
-            }
+          {
+            confirmed_removals_list =
+              add_removal(confirmed_removals_list, st_target.waste_dest_name);
+            if (confirmed_removals_list_head == NULL)
+              confirmed_removals_list_head = confirmed_removals_list;
+          }
         }
         else
+        {
+          /* msg_err_rename() reports errno and exits */
+          int err = errno;
+          release_waste_name(&st_target);
+          errno = err;
           msg_err_rename(argv[file_arg], st_target.waste_dest_name);
+        }
+        free(st_target.real_path);
 
     /**
      * If we get to this point, it means a WASTE folder was found
@@ -543,9 +541,13 @@ damage of 5000 hp. You feel satisfied.\n"));
       free(fb_info);
       free(fb_mount);
       printf(_(" :'%s' not ReMoved:\n"), argv[file_arg]);
-      printf(_
-             ("No WASTE folder defined in '%s' that resides on the same filesystem.\n"),
-             st_location->config_file);
+      /* create_trashinfo() has already reported why */
+      if (claim_failed)
+        n_err++;
+      else
+        printf(_
+               ("No WASTE folder defined in '%s' that resides on the same filesystem.\n"),
+               st_location->config_file);
       free(st_target.real_path);
     }
   }

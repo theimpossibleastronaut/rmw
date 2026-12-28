@@ -359,13 +359,6 @@ orphan_maint(st_waste *waste_head, st_time *st_time_var, int *orphan_ctr)
 {
   rmw_target st_file_properties;
 
-  /* searching for files that don't have a trashinfo: There will
-   * never be a duplicate, but it initializes the struct member, and
-   * create_trashinfo() will check for it, which is called later.
-   */
-  st_file_properties.is_duplicate = 0;
-
-  char path_to_trashinfo[PATH_MAX];
   st_waste *waste_curr = waste_head;
   while (waste_curr != NULL)
   {
@@ -387,13 +380,13 @@ orphan_maint(st_waste *waste_head, st_time *st_time_var, int *orphan_ctr)
 
       char *tmp_str =
         join_paths(waste_curr->info, st_file_properties.base_name);
-      int r = snprintf(path_to_trashinfo, PATH_MAX, "%s%s", tmp_str,
-                       trashinfo_ext);
+      int r = snprintf(st_file_properties.info_dest_name, PATH_MAX, "%s%s",
+                       tmp_str, trashinfo_ext);
       sn_check(r, PATH_MAX);
 
       free(tmp_str);
 
-      if (path_status(path_to_trashinfo) == EEXIST)
+      if (path_status(st_file_properties.info_dest_name) == EEXIST)
         continue;
 
       /* destination if restored */
@@ -404,11 +397,12 @@ orphan_maint(st_waste *waste_head, st_time *st_time_var, int *orphan_ctr)
       if (!create_trashinfo(&st_file_properties, waste_curr, st_time_var))
       {
         /* TRANSLATORS:  "created" refers to a file  */
-        printf(_("Created %s\n"), path_to_trashinfo);
+        printf(_("Created %s\n"), st_file_properties.info_dest_name);
         (*orphan_ctr)++;
       }
       else
-        diag(DIAG_ERR, _("while creating %s\n"), path_to_trashinfo);
+        diag(DIAG_ERR, _("while creating %s\n"),
+             st_file_properties.info_dest_name);
       free(st_file_properties.real_path);
 
     }

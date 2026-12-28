@@ -36,6 +36,8 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #define LEN_MAX_DELETION_DATE (sizeof "2016-01-01T12:00:00")
 #define LEN_MAX_TIME_STR_SUFFIX (sizeof "_000000-000000")
 #define LEN_TIME_STR_SUFFIX (LEN_MAX_TIME_STR_SUFFIX - 1)
+/* The time string plus an optional "_<unsigned int>" */
+#define LEN_MAX_DUP_SUFFIX (LEN_MAX_TIME_STR_SUFFIX + sizeof "_4294967295" - 1)
 #define SECONDS_IN_A_DAY (60 * 60 * 24)
 
 /*! Holds variables related to time
@@ -50,5 +52,14 @@ typedef struct
 
 
 void init_time_vars(st_time * st_time_var);
+
+/*!
+ * Get the suffix to try on the nth attempt at finding an unused file name.
+ *
+ * @param[out] suffix empty if n is 0, the time string if n is 1, otherwise the
+ *   time string followed by "_n"
+ */
+void set_dup_suffix(char suffix[LEN_MAX_DUP_SUFFIX],
+                    const st_time * st_time_var, unsigned int n);
 
 #endif

@@ -155,9 +155,16 @@ restore(const char *src, st_time *st_time_var,
      */
     if (path_status(dest) == EEXIST)
     {
-      bufchk_len(strlen(dest) + LEN_MAX_TIME_STR_SUFFIX, PATH_MAX,
-                 __func__, __LINE__);
-      strcat(dest, st_time_var->suffix_added_dup_exists);
+      const size_t len_dest = strlen(dest);
+      char dup_suffix[LEN_MAX_DUP_SUFFIX];
+      unsigned int n = 1;
+      do
+      {
+        set_dup_suffix(dup_suffix, st_time_var, n++);
+        sn_check(snprintf(dest + len_dest, sizeof dest - len_dest, "%s",
+                          dup_suffix), sizeof dest - len_dest);
+      }
+      while (path_status(dest) == EEXIST);
 
       verbose_printf(1, _("\
 Duplicate filename at destination - appending time string...\n"));

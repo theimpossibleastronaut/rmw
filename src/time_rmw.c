@@ -32,12 +32,8 @@ set_time_string(char *tm_str, const size_t len, const char *format,
 {
   struct tm result;
   if (localtime_r(&time_t_now, &result) == NULL)
-  {
-    fputs
-      ("Error: localtime_r() failed for time_t value beyond 32-bit limit.\n",
-       stderr);
-    exit(EXIT_FAILURE);
-  }
+    diag_fatal(EXIT_FAILURE,
+               "localtime_r() failed for time_t value beyond 32-bit limit.\n");
   strftime(tm_str, len, format, &result);
   trim_whitespace(tm_str);
 
@@ -81,4 +77,19 @@ init_time_vars(st_time *x)
                   LEN_MAX_TIME_STR_SUFFIX, "_%H%M%S-%y%m%d", x->now);
 
   return;
+}
+
+
+void
+set_dup_suffix(char suffix[LEN_MAX_DUP_SUFFIX], const st_time *st_time_var,
+               unsigned int n)
+{
+  if (n == 0)
+    *suffix = '\0';
+  else if (n == 1)
+    strcpy(suffix, st_time_var->suffix_added_dup_exists);
+  else
+    sn_check(snprintf(suffix, LEN_MAX_DUP_SUFFIX, "%s_%u",
+                      st_time_var->suffix_added_dup_exists, n),
+             LEN_MAX_DUP_SUFFIX);
 }

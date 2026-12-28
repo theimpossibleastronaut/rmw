@@ -38,6 +38,7 @@ RAM="/tmp/rmw-exdev-ram"          # dedicated tmpfs (its own device)
 BIND="$RAM/mnt"                   # second mount of $RAM/src (same device)
 WASTE_DIR="$RAM/waste/Waste"      # the only configured WASTE; on $RAM, not $BIND
 BIND_TRASH="$BIND/.Trash-$UID_NUM"
+OUTSIDE="/tmp/rmw-exdev-outside"  # like $BIND, but not below $RAM
 
 umount_if_mounted() {
   if mountpoint -q "$1" 2>/dev/null; then
@@ -48,13 +49,16 @@ umount_if_mounted() {
 # shellcheck disable=SC2329
 cleanup() {
   cd /
+  umount_if_mounted "$OUTSIDE"
   umount_if_mounted "$BIND"       # nested mount: unmount before its parent
   umount_if_mounted "$RAM"
+  sudo rmdir "$OUTSIDE" 2>/dev/null || true
   sudo rm -rf "$RAM" 2>/dev/null || true
 }
 trap cleanup EXIT
 
 # Clear any stale state left by an interrupted previous run.
+umount_if_mounted "$OUTSIDE"
 umount_if_mounted "$BIND"
 umount_if_mounted "$RAM"
 sudo rm -rf "$RAM" 2>/dev/null || true
@@ -127,8 +131,30 @@ RMW_DISCOVERY=on "$BIN_DIR"/rmw -c "$TEST_CONFIG" -v "$BIND/foo3"
 
 test ! -e "$BIND/foo3"
 test ! -e "$WASTE_DIR/files/foo3"
+test ! -e "$WASTE_DIR/info/foo3.trashinfo"
 test -f "$BIND_TRASH/files/foo3"
 test -f "$BIND_TRASH/info/foo3.trashinfo"
 
 echo "PASS: pre-existing trash on an excluded fs was discovered and used"
+
+# --- 4: a $topdir waste whose mount the file is not below ---
+# Its .trashinfo files hold paths relative to $RAM, which can't express a file
+# on $OUTSIDE. The waste is skipped and the rest of the run carries on.
+sudo mkdir -p "$OUTSIDE"
+sudo mount --bind "$RAM/src" "$OUTSIDE"
+RAM_TRASH="$RAM/.Trash-$UID_NUM"
+printf 'WASTE = %s\nWASTE = %s\nexpire_age = 90\n' \
+  "$RAM_TRASH" "$OUTSIDE/Waste3" > "$TEST_CONFIG"
+echo "test data" > "$OUTSIDE/foo4"
+echo "test data" > "$RAM/bar4"
+
+"$BIN_DIR"/rmw -c "$TEST_CONFIG" -v "$OUTSIDE/foo4" "$RAM/bar4"
+
+test ! -e "$RAM_TRASH/info/foo4.trashinfo"
+test -f "$OUTSIDE/Waste3/files/foo4"
+test -f "$OUTSIDE/Waste3/info/foo4.trashinfo"
+test -f "$RAM_TRASH/files/bar4"
+grep -qx "Path=bar4" "$RAM_TRASH/info/bar4.trashinfo"
+
+echo "PASS: a topdir waste on another mount was skipped"
 exit 0

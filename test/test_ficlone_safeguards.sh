@@ -24,26 +24,31 @@ chmod 0755 "$FS_FIFO_DIR"
 test -f "$FS_FIFO_DIR/regular"
 test -p "$FS_FIFO_DIR/pipe"
 test ! -d "$FS_WASTE_DIR/files/fifo_dir"
+test ! -e "$FS_WASTE_DIR/info/fifo_dir.trashinfo"
 rm -rf "$FS_FIFO_DIR" "$FS_WASTE_DIR/files/fifo_dir"
 
 # --- Test: copy kept in waste when the source file can't be removed ---
 echo "== Test: copy kept in waste when source file unlink fails"
 FS_RO_DIR="$FS_MOUNTPOINT/ro_dir"
 chmod 0755 "$FS_RO_DIR" 2>/dev/null || true
-rm -rf "$FS_RO_DIR" "$FS_WASTE_DIR/files/ro_dir"
+rm -rf "$FS_RO_DIR" "$FS_WASTE_DIR/files/ro_dir" \
+  "$FS_WASTE_DIR/info/ro_dir.trashinfo"
 mkdir "$FS_RO_DIR"
 touch "$FS_RO_DIR/file"
 chmod 0555 "$FS_RO_DIR"
 $FS_RMW_CMD "$FS_RO_DIR" || true
 chmod 0755 "$FS_RO_DIR"
 test -f "$FS_WASTE_DIR/files/ro_dir/file"
+test -f "$FS_WASTE_DIR/info/ro_dir.trashinfo"
 test -f "$FS_RO_DIR/file"
-rm -rf "$FS_RO_DIR" "$FS_WASTE_DIR/files/ro_dir"
+rm -rf "$FS_RO_DIR" "$FS_WASTE_DIR/files/ro_dir" \
+  "$FS_WASTE_DIR/info/ro_dir.trashinfo"
 
 # --- Test: copy kept in waste when the source symlink can't be removed ---
 echo "== Test: copy kept in waste when source symlink unlink fails"
 chmod 0755 "$FS_RO_DIR" 2>/dev/null || true
-rm -rf "$FS_RO_DIR" "$FS_WASTE_DIR/files/ro_dir"
+rm -rf "$FS_RO_DIR" "$FS_WASTE_DIR/files/ro_dir" \
+  "$FS_WASTE_DIR/info/ro_dir.trashinfo"
 mkdir "$FS_RO_DIR"
 ln -s nonexistent "$FS_RO_DIR/link"
 chmod 0555 "$FS_RO_DIR"
@@ -51,4 +56,5 @@ $FS_RMW_CMD "$FS_RO_DIR" || true
 chmod 0755 "$FS_RO_DIR"
 test -L "$FS_WASTE_DIR/files/ro_dir/link"
 test -L "$FS_RO_DIR/link"
-rm -rf "$FS_RO_DIR" "$FS_WASTE_DIR/files/ro_dir"
+rm -rf "$FS_RO_DIR" "$FS_WASTE_DIR/files/ro_dir" \
+  "$FS_WASTE_DIR/info/ro_dir.trashinfo"
