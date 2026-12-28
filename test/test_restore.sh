@@ -178,10 +178,13 @@ touch "${PRIMARY_WASTE_DIR}/files/long_path"
   printf '/%07000d\n' 0
   printf 'DeletionDate=2026-01-01T00:00:00\n'
 } > "${PRIMARY_WASTE_DIR}/info/long_path.trashinfo"
+touch "${RMW_FAKE_HOME}/after_long_path"
+${RMW_TEST_CMD_STRING} "${RMW_FAKE_HOME}/after_long_path"
 result=0
-${RMW_TEST_CMD_STRING} -z "${PRIMARY_WASTE_DIR}/files/long_path" || result=$?
-# EBUF in src/globals.h
-test "$result" -eq 11
+${RMW_TEST_CMD_STRING} -z "${PRIMARY_WASTE_DIR}/files/long_path" \
+  "${PRIMARY_WASTE_DIR}/files/after_long_path" || result=$?
+test "$result" -eq 1
 test -f "${PRIMARY_WASTE_DIR}/files/long_path"
+test -f "${RMW_FAKE_HOME}/after_long_path"
 
 exit 0

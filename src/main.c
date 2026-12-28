@@ -74,17 +74,28 @@ process_mrl(st_waste *waste_head,
   }
   else
   {
-    if (backwards_compat_empty_header == false)
-      res =
-        undo_last_rmw(st_time_var, cli_user_options, contents, waste_head);
+    GString *failed = g_string_new(NULL);
+    if (backwards_compat_empty_header == false
+        && undo_last_rmw(st_time_var, cli_user_options, contents, waste_head,
+                         failed) != 0)
+      res = EXIT_FAILURE;
 
-    if (res == 0)
+    if (cli_user_options->want_dry_run == false)
     {
-      if (cli_user_options->want_dry_run == false)
+      if (failed->len == 0)
+      {
         if (unlink(mrl_file) != 0)
           diag(DIAG_ERR, "unlink: %s\n%s in %s\n", mrl_file,
                strerror(errno), __func__);
+      }
+      else if (!g_file_set_contents(mrl_file, failed->str, failed->len,
+                                    &error))
+      {
+        diag(DIAG_ERR, "%s\n", error->message);
+        g_error_free(error);
+      }
     }
+    g_string_free(failed, TRUE);
   }
 
   g_free(contents);
@@ -272,7 +283,11 @@ init_target(const char *cli_arg, char *path, rmw_target *target,
     return TARGET_SKIP;
   }
 
-  sn_check(snprintf(path, PATH_MAX, "%s", cli_arg), PATH_MAX);
+  if (snprintf(path, PATH_MAX, "%s", cli_arg) >= PATH_MAX)
+  {
+    msg_err_path_too_long(cli_arg);
+    return TARGET_ERROR;
+  }
   trim_char('/', path);
 
   /* an argument that's all slashes (e.g. "/", "//") trims to nothing:
@@ -341,6 +356,8 @@ typedef enum
 {
   MOVE_OK,
   MOVE_UNREACHABLE,             /* can't be moved to this waste folder */
+  MOVE_FAILED,                  /* another waste folder wouldn't help; the
+                                   error has been reported */
   MOVE_NO_TRASHINFO             /* the error has been reported */
 } move_status;
 
@@ -356,8 +373,7 @@ ensure_trashinfo(rmw_target *target, st_waste *waste, st_time *st_time_var)
 }
 
 /*!
- * Move a target to one waste folder, along with its .trashinfo. Exits if the
- * move fails for a reason that another waste folder wouldn't solve.
+ * Move a target to one waste folder, along with its .trashinfo.
  */
 static move_status
 move_to_waste(const char *cli_arg, const char *path, rmw_target *target,
@@ -388,11 +404,9 @@ move_to_waste(const char *cli_arg, const char *path, rmw_target *target,
 
     if (errno != EXDEV)
     {
-      /* msg_err_rename() reports errno and exits */
-      int err = errno;
-      release_waste_name(target);
-      errno = err;
       msg_err_rename(cli_arg, target->waste_dest_name);
+      release_waste_name(target);
+      return MOVE_FAILED;
     }
   }
 
@@ -487,7 +501,7 @@ remove_to_waste(const int argc,
     move_status m_status = MOVE_UNREACHABLE;
     bool trashinfo_failed = false;
     for (st_waste *w = st_config_data->st_waste_folder_props_head;
-         w != NULL && m_status != MOVE_OK;
+         w != NULL && m_status != MOVE_OK && m_status != MOVE_FAILED;
          w = w->next_node)
     {
       m_status =
@@ -495,7 +509,7 @@ remove_to_waste(const int argc,
       trashinfo_failed |= m_status == MOVE_NO_TRASHINFO;
     }
 
-    if (m_status != MOVE_OK)
+    if (m_status != MOVE_OK && m_status != MOVE_FAILED)
     {
       st_waste *fallback =
         add_fallback_waste(st_config_data, &target, st_location->home_dir);
@@ -518,7 +532,7 @@ remove_to_waste(const int argc,
     if (m_status != MOVE_OK)
     {
       printf(_(" :'%s' not ReMoved:\n"), cli_arg);
-      if (trashinfo_failed)
+      if (trashinfo_failed || m_status == MOVE_FAILED)
         n_err++;
       else
         printf(_
@@ -938,7 +952,7 @@ Please check your configuration file and permissions\
       restore_select(st_config_data.st_waste_folder_props_head, &st_time_var,
                      &cli_user_options);
     dispose_config(&st_config_data);
-    return r;
+    return r != 0 ? EXIT_FAILURE : 0;
   }
 
   if (cli_user_options.most_recent_list || cli_user_options.want_undo)
@@ -966,7 +980,8 @@ Please check your configuration file and permissions\
 
     dispose_config(&st_config_data);
 
-    return r;
+    /* The count itself could wrap around to an exit status of 0 */
+    return r != 0 ? EXIT_FAILURE : 0;
   }
 
   if (optind < argc)
@@ -983,7 +998,7 @@ Please check your configuration file and permissions\
       dispose_config(&st_config_data);
       /* Don't need to print any messages here. Any warnings or errors
        * should have been sent to stdout when they happened */
-      return result;
+      return EXIT_FAILURE;
     }
   }
   else if (!cli_user_options.want_purge &&

@@ -129,7 +129,11 @@ restore(const char *src, st_time *st_time_var,
     int r = snprintf(src_tinfo, PATH_MAX, "%s%s", tmp_str, trashinfo_ext);
     free(tmp_str);
     tmp_str = NULL;
-    sn_check(r, PATH_MAX);
+    if (r >= PATH_MAX)
+    {
+      msg_err_path_too_long(src);
+      return -1;
+    }
 
     char *_dest = validate_and_get_value(src_tinfo, PATH_KEY);
     if (_dest == NULL)
@@ -139,17 +143,23 @@ restore(const char *src, st_time *st_time_var,
      * being restored resides, get the dirname of that waste folder and prepend it
      * to dest (thereby making the entire path absolute for restoration.
      */
-    char dest[PATH_MAX];
-    sn_check(snprintf(dest, sizeof dest, "%s", _dest), sizeof dest);
     if (*_dest != '/')
     {
       gchar *media_root = g_path_get_dirname(waste_parent);
       char *_tmp_str = join_paths(media_root, _dest);
       g_free(media_root);
-      sn_check(snprintf(dest, sizeof dest, "%s", _tmp_str), sizeof dest);
-      free(_tmp_str);
+      free(_dest);
+      _dest = _tmp_str;
     }
+
+    char dest[PATH_MAX];
+    r = snprintf(dest, sizeof dest, "%s", _dest);
     free(_dest);
+    if (r >= PATH_MAX)
+    {
+      msg_err_path_too_long(src);
+      return -1;
+    }
 
     /* Check for duplicate filename
      */
@@ -161,8 +171,12 @@ restore(const char *src, st_time *st_time_var,
       do
       {
         set_dup_suffix(dup_suffix, st_time_var, n++);
-        sn_check(snprintf(dest + len_dest, sizeof dest - len_dest, "%s",
-                          dup_suffix), sizeof dest - len_dest);
+        if (len_dest + strlen(dup_suffix) >= sizeof dest)
+        {
+          msg_err_path_too_long(src);
+          return -1;
+        }
+        strcpy(dest + len_dest, dup_suffix);
       }
       while (path_status(dest) == EEXIST);
 
@@ -189,7 +203,8 @@ Duplicate filename at destination - appending time string...\n"));
         }
         else
         {
-          msg_err_mkdir(waste_curr->files, __func__);
+          msg_err_mkdir(parent_dir, __func__);
+          return -1;
         }
       }
       else if (p_state_parent == -1)
@@ -669,11 +684,12 @@ restore_select(st_waste *waste_head, st_time *st_time_var,
 
 /*!
  * Restores files from the mrl
+ * @param[out] failed the lines for items that couldn't be restored
  */
 int
 undo_last_rmw(st_time *st_time_var, const
               rmw_options *cli_user_options, char *mrl_contents, st_waste
-              *waste_head)
+              *waste_head, GString *failed)
 {
   char contents_copy[strlen(mrl_contents) + 1];
   strcpy(contents_copy, mrl_contents);
@@ -683,7 +699,10 @@ undo_last_rmw(st_time *st_time_var, const
   {
     trim_whitespace(line);
     if (restore(line, st_time_var, cli_user_options, waste_head) != 0)
+    {
       r++;
+      g_string_append_printf(failed, "%s\n", line);
+    }
     line = strtok(NULL, "\n");
   }
 

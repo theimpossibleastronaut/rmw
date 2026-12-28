@@ -142,8 +142,18 @@ msg_err_open_dir(const char *dir, const char *func, const int line)
 void
 msg_err_rename(const char *src_file, const char *dest_file)
 {
-  diag_fatal(EXIT_FAILURE, "%s -> %s\n\
+  diag(DIAG_ERR, "%s -> %s\n\
 rename: %s\n", src_file, dest_file, strerror(errno));
+}
+
+/*!
+ * For a path given by the user or read from a .trashinfo, where the rest of
+ * the run can go on (see sn_check() for a check that exits).
+ */
+void
+msg_err_path_too_long(const char *path)
+{
+  diag(DIAG_ERR, "%s: %s\n", path, strerror(ENAMETOOLONG));
 }
 
 /*!

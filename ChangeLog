@@ -7,53 +7,63 @@ rmw (in-progress):
   * bugfix: fix a buffer overflow when restoring an item whose .trashinfo has
     a very long path, and a similar unchecked copy when purging
   * bugfix: a "no-add" folder is no longer used as the fallback trash
+  * bugfix: if an item can't be moved to the waste folder or restored, rmw now
+    carries on with the rest, and the moved items can be restored with -u
+  * bugfix: if -u can't restore every item, the ones that failed stay in the
+    undo list, so -u can be used again
+  * the exit status is now 1 if any item can't be removed or restored. It was
+    the number of errors, which a shell could see as 0
 
 2026-07-29
 
 - rmw 0.10.0:
-  * BREAKING: the meson build option `want_btrfs_clone` has been renamed to
-    `with-reflink`. Update any build scripts that pass `-Dwant_btrfs_clone=`
-    to use `-Dwith-reflink=` instead.
-  * build: add GLib/GIO as a dependency (requires glib2 >= 2.52), used for
-    directory moves across btrfs and bcachefs subvolumes and in place of
-    several internal utility functions
+  * BREAKING: the meson build option `want_btrfs_clone` is now `with-reflink`
+    (note the hyphens); update any build scripts that pass it
+  * build: add GLib/GIO as a dependency (glib2 >= 2.52), used for directory
+    moves across btrfs/bcachefs subvolumes and in place of several internal
+    utility functions; require canfigger >= 0.3.2 (was 0.3.0)
   * config: configuring waste folders is now optional. With nothing
-    configured, rmw moves each file to the trash on the file's own
-    filesystem: the desktop trash (~/.local/share/Trash) for files on your
-    home filesystem, and a trash folder on the filesystem itself for files
-    elsewhere, such as on a removable drive
+    configured, rmw uses the desktop trash (~/.local/share/Trash) for files
+    on the home filesystem, and a trash folder on the filesystem itself for
+    files elsewhere, such as a removable drive
   * config: add the "no-add" WASTE attribute. The folder never receives
     removed files, but it is still listed, restored from, and purged
-  * restore: 'rmw -s' now opens at the waste folder closest to the current
-    directory instead of the first one listed (#532)
-  * bugfix: a file no longer fails with "Invalid cross-device link" when the
-    waste folder is on a separate mount of the same device, such as a bind
-    mount (#552), or on a separate bcachefs subvolume (#526). rmw falls back
-    to the trash on the file's own mount, or tries the next waste directory
-  * ficlone: add bcachefs support and make cross-subvolume moves safer. A
-    directory is copied in full before the source is removed, so a failed
-    clone leaves the source intact. Timestamps, ownership, and extended
-    attributes are preserved. A directory holding special files (FIFOs,
-    sockets, devices) now fails gracefully instead of hanging
-  * purge: when purging is disabled (expire_age = 0), a normal run no longer
-    reads or rewrites the purge-time file or enters the purge routine; the
-    automatic time-based purge runs only when expire_age > 0 (an explicit
-    -g/--purge/--empty still works)
-  * purge: print a progress dot per 100 trashinfo files checked for expiration
-  * output: the startup path and diagnostic lines (home_dir, config_file,
-    discovered topdir trashes, ficlone support) now require -vv, and "Created
-    directory" notices require -v. Plain -v keeps the per-file action messages
-  * restore: add 'x' to the exit keys on the ncurses screen
-  * install: fish completions install to fish's vendor_completions.d so
-    they load automatically, and now honor the install_shell_completions
-    option; previously they went to docdir and the option was ignored
-  * build: pick the curses and menu libraries so they cannot disagree, and
-    probe the curses headers against the library that was found rather than
-    against whatever exists on the system (#579)
-  * docs: add a BTRFS AND BCACHEFS section to the man page
+  * restore: 'rmw -s' now opens at the waste folder nearest the current
+    directory on the same filesystem, instead of the first one listed (#532)
+  * restore: 'rmw -s' now dumps the active waste folder when output is not a
+    terminal, so it can be piped, including in builds without curses
+  * bugfix: moving a file no longer fails with "Invalid cross-device link"
+    when the waste folder is on a separate mount of the same device, such as
+    a bind mount (#552), or on a separate bcachefs subvolume (#526); rmw
+    falls back to the file's own mount or the next waste directory
+  * bugfix: a trailing slash on a symlink no longer fails with "Not a
+    directory" (#450)
+  * ficlone: add bcachefs support and make cross-subvolume moves safer
+    (reflink needs btrfs or bcachefs). A directory is copied in full before
+    the source is removed, so a failed clone leaves the source intact;
+    timestamps, ownership, and extended attributes are preserved. Copying a
+    directory with special files (FIFOs, sockets, devices) now fails with an
+    error instead of hanging
+  * purge: when purging is disabled (expire_age = 0), a normal run skips the
+    purge-time file and the purge routine, and the "purging is disabled"
+    notice prints only for an explicit -g/--purge/--empty. An age (-g90)
+    still overrides expire_age
+  * purge: print one progress dot per 100 trashinfo files checked
+  * output: the startup diagnostic lines (home_dir, config_file, discovered
+    topdir trashes, ficlone support) now require -vv, and "Created directory"
+    notices require -v; plain -v keeps the per-file action messages
+  * restore: add 'x' to the exit keys on the ncurses restore screen
+  * restore: the ncurses screen no longer flashes when switching waste
+    folders (#543); the "Reading ..." notice now appears in the window (#531)
+  * install: fish completions now go to fish's vendor_completions.d (was
+    docdir), so they load automatically, and the install_shell_completions
+    option is now honored
+  * build: pick matching curses and menu libraries, and probe the headers
+    against the library found rather than whatever is on the system (#579)
+  * docs: the man page is now authored as MANUAL.md and generated to rmw.1
+    in the repo root; add a BTRFS AND BCACHEFS section
   * testing: add the RMW_DISCOVERY env var (on/off) to control $topdir
-    discovery; deprecate RMW_FAKE_HOME (set HOME/XDG_* and use RMW_DISCOVERY
-    instead)
+    discovery; deprecate RMW_FAKE_HOME (set HOME/XDG_* instead)
   * refactor: rename btrfs.c/btrfs.h to ficlone.c/ficlone.h, and the
     corresponding functions and macro to do_ficlone(), is_ficlone_fs(),
     and HAVE_FICLONE

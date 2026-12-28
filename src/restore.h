@@ -44,6 +44,8 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #error "SysV or X/Open-compatible Curses header file required"
 #endif
 
+#include <glib.h>
+
 #include "trashinfo.h"
 #include "parse_cli_options.h"
 
@@ -60,4 +62,4 @@ restore_select(st_waste * waste_head, st_time * st_time_var,
 int
 undo_last_rmw(st_time * st_time_var, const
               rmw_options * cli_user_options, char *mrl_contents, st_waste
-              * waste_head);
+              * waste_head, GString * failed);

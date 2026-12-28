@@ -182,16 +182,65 @@ fi
 test -f "$dup_dir/$long_name"
 test ! -e "$PRIMARY_WASTE_DIR/files/$long_name"
 
+echo "  == an over-long argument must not end the run"
+touch "$dup_dir/before" "$dup_dir/after"
+if $RMW_TEST_CMD_STRING "$dup_dir/before" "$(printf '%05000d' 0)" \
+  "$dup_dir/after"; then
+  exit 1
+fi
+test ! -e "$dup_dir/after"
+$RMW_TEST_CMD_STRING -u
+test -f "$dup_dir/before"
+test -f "$dup_dir/after"
+
 # root ignores the directory permissions
 if [ "$(id -u)" -ne 0 ]; then
-  echo "  == a failed move must not leave a .trashinfo"
+  echo "  == a failed move must not leave a .trashinfo or end the run"
   mkdir "$dup_dir/read_only"
   touch "$dup_dir/read_only/unmovable"
   chmod a-w "$dup_dir/read_only"
-  $RMW_TEST_CMD_STRING "$dup_dir/read_only/unmovable" || true
+  touch "$dup_dir/before" "$dup_dir/after"
+  if $RMW_TEST_CMD_STRING "$dup_dir/before" "$dup_dir/read_only/unmovable" \
+    "$dup_dir/after"; then
+    exit 1
+  fi
   chmod u+w "$dup_dir/read_only"
   test -f "$dup_dir/read_only/unmovable"
   test ! -e "$PRIMARY_WASTE_DIR/info/unmovable.trashinfo"
+  test ! -e "$dup_dir/after"
+  # Both of the others were recorded for undo
+  $RMW_TEST_CMD_STRING -u
+  test -f "$dup_dir/before"
+  test -f "$dup_dir/after"
+
+  echo "  == a failed restore must not end the run"
+  mkdir "$dup_dir/before_dir"
+  touch "$dup_dir/before_dir/first" "$dup_dir/second"
+  $RMW_TEST_CMD_STRING "$dup_dir/before_dir/first" "$dup_dir/second"
+  chmod a-w "$dup_dir/before_dir"
+  if $RMW_TEST_CMD_STRING -u; then
+    exit 1
+  fi
+  chmod u+w "$dup_dir/before_dir"
+  test -f "$PRIMARY_WASTE_DIR/files/first"
+  test -f "$dup_dir/second"
+  # Only the failed item is still listed for undo
+  test "$($RMW_TEST_CMD_STRING -m)" = "$PRIMARY_WASTE_DIR/files/first"
+  $RMW_TEST_CMD_STRING -u
+  test -f "$dup_dir/before_dir/first"
+
+  echo "  == 256 failures must not wrap around to exit status 0"
+  mkdir "$dup_dir/many"
+  i=0
+  while [ "$i" -lt 256 ]; do
+    touch "$dup_dir/many/$i"
+    i=$((i + 1))
+  done
+  chmod a-w "$dup_dir/many"
+  result=0
+  $RMW_TEST_CMD_STRING "$dup_dir"/many/* > /dev/null 2>&1 || result=$?
+  chmod u+w "$dup_dir/many"
+  test "$result" -eq 1
 fi
 
 echo "  == restoring several items to one path must not overwrite any"
