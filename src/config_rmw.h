@@ -20,6 +20,8 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 #pragma once
 
+#include <glib.h>
+
 #include "trashinfo.h"
 #include "parse_cli_options.h"
 #include "messages.h"
@@ -44,6 +46,8 @@ typedef struct
 {
   st_waste *st_waste_folder_props_head; // Pointer with high alignment requirements
 
+  GSList *absent_no_add;        // paths of "no-add" folders that don't exist
+
   int expire_age;               // 4-byte alignment, placed next
 
   bool force_required;          // Minimal alignment, placed after the int
@@ -58,6 +62,14 @@ parse_config_file(const rmw_options * cli_user_options,
                   st_config * st_config_data, const st_loc * st_location);
 
 void init_config_data(st_config * x);
+
+void dispose_config(st_config * x);
+
+/*!
+ * Check whether a folder is configured as "no-add", even if it doesn't exist
+ * or is configured under another path (e.g. through a symlink).
+ */
+bool is_no_add_folder(const st_config * x, const char *folder);
 
 void
 show_folder_line(const char *folder, const bool is_r, const bool is_attached,

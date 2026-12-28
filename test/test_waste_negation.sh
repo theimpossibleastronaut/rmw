@@ -70,5 +70,27 @@ test ! -e "$WASTE_NEG/info/purgeme.trashinfo"
 # the file just removed today is not expired and must survive the purge
 test -f "$WASTE_OK/files/newfile"
 
+# --- the home trash as a no-add folder isn't used as the fallback either ---
+HOME_TRASH="$XDG_DATA_HOME/Trash"
+mkdir -p "$HOME_TRASH/files" "$HOME_TRASH/info"
+printf 'WASTE = %s, no-add\n' "$HOME_TRASH" > "$TEST_CONFIG"
+touch stays
+$RMW stays
+test -f stays
+test ! -e "$HOME_TRASH/files/stays"
+
+# --- nor when it is configured through a symlink ---
+ln -s "$XDG_DATA_HOME" data_link
+printf 'WASTE = %s, no-add\n' "$RMW_FAKE_HOME/data_link/Trash" > "$TEST_CONFIG"
+$RMW stays
+test -f stays
+
+# --- nor when it doesn't exist yet ---
+printf 'WASTE = %s, no-add\n' "$HOME_TRASH" > "$TEST_CONFIG"
+rm -r "$HOME_TRASH"
+$RMW stays
+test -f stays
+test ! -e "$HOME_TRASH"
+
 echo "PASS: no-add folder skipped for removals, honored for list/restore/purge"
 exit 0

@@ -6,6 +6,7 @@ rmw (in-progress):
     be created, the item is not moved to that waste folder
   * bugfix: fix a buffer overflow when restoring an item whose .trashinfo has
     a very long path, and a similar unchecked copy when purging
+  * bugfix: a "no-add" folder is no longer used as the fallback trash
 
 2026-07-29
 

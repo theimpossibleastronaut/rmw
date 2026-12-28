@@ -415,13 +415,14 @@ move_to_waste(const char *cli_arg, const char *path, rmw_target *target,
  *     absolute paths (no media_root)
  *   - other filesystem -> the $topdir trash for its mount
  *
- * @return the new node, or NULL if there is no such trash or it is already in
- *   the list as a removal destination
+ * @return the new node, or NULL if there is no such trash, it is already in
+ *   the list (so it has been tried), or it is a "no-add" folder
  */
 static st_waste *
-add_fallback_waste(st_waste **waste_head, const rmw_target *target,
+add_fallback_waste(st_config *st_config_data, const rmw_target *target,
                    const char *home_dir)
 {
+  st_waste **waste_head = &st_config_data->st_waste_folder_props_head;
   char *mount = NULL;
   char *trash;
   struct stat st;
@@ -434,9 +435,9 @@ add_fallback_waste(st_waste **waste_head, const rmw_target *target,
 
   char *files = join_paths(trash, "files");
   char *info = join_paths(trash, "info");
-  const st_waste *listed = find_waste(*waste_head, trash);
 
-  if ((listed != NULL && !listed->no_add)
+  if (find_waste(*waste_head, trash) != NULL
+      || is_no_add_folder(st_config_data, trash)
       || (path_status(files) == ENOENT && rmw_mkdir(files) != 0)
       || (path_status(info) == ENOENT && rmw_mkdir(info) != 0)
       || lstat(trash, &st) != 0)
@@ -456,7 +457,7 @@ add_fallback_waste(st_waste **waste_head, const rmw_target *target,
 static int
 remove_to_waste(const int argc,
                 char *const argv[],
-                st_waste **waste_head,
+                st_config *st_config_data,
                 st_time *st_time_var,
                 const st_loc *st_location,
                 const rmw_options *cli_user_options)
@@ -474,7 +475,9 @@ remove_to_waste(const int argc,
     rmw_target target;
 
     target_status t_status =
-      init_target(cli_arg, path, &target, *waste_head, st_location->home_dir,
+      init_target(cli_arg, path, &target,
+                  st_config_data->st_waste_folder_props_head,
+                  st_location->home_dir,
                   cli_user_options->want_top_level_bypass);
     if (t_status == TARGET_ERROR)
       n_err++;
@@ -483,7 +486,8 @@ remove_to_waste(const int argc,
 
     move_status m_status = MOVE_UNREACHABLE;
     bool trashinfo_failed = false;
-    for (st_waste *w = *waste_head; w != NULL && m_status != MOVE_OK;
+    for (st_waste *w = st_config_data->st_waste_folder_props_head;
+         w != NULL && m_status != MOVE_OK;
          w = w->next_node)
     {
       m_status =
@@ -494,7 +498,7 @@ remove_to_waste(const int argc,
     if (m_status != MOVE_OK)
     {
       st_waste *fallback =
-        add_fallback_waste(waste_head, &target, st_location->home_dir);
+        add_fallback_waste(st_config_data, &target, st_location->home_dir);
       if (fallback != NULL)
       {
         /* init_target() couldn't check this one */
@@ -593,7 +597,8 @@ discover_existing_topdir_trashes(st_config *st_config_data,
     if (path_status(n->info_dir) != EEXIST)
       continue;
 
-    if (find_waste(st_config_data->st_waste_folder_props_head, n->trash_dir))
+    if (find_waste(st_config_data->st_waste_folder_props_head, n->trash_dir)
+        || is_no_add_folder(st_config_data, n->trash_dir))
       continue;
 
     struct stat tst;
@@ -636,7 +641,8 @@ list_candidate_topdirs(const st_config *st_config_data,
   bool have_header = false;
   for (st_mount_trash *n = mts; n != NULL; n = n->next)
   {
-    if (find_waste(st_config_data->st_waste_folder_props_head, n->trash_dir))
+    if (find_waste(st_config_data->st_waste_folder_props_head, n->trash_dir)
+        || is_no_add_folder(st_config_data, n->trash_dir))
       continue;
 
     if (!have_header)
@@ -897,7 +903,7 @@ Please check your configuration file and permissions\
     /* gated like discovery above, so tests don't see host mounts */
     if (verbose && run_discovery)
       list_candidate_topdirs(&st_config_data, st_location);
-    dispose_waste(st_config_data.st_waste_folder_props_head);
+    dispose_config(&st_config_data);
     return 0;
   }
 
@@ -922,7 +928,7 @@ Please check your configuration file and permissions\
   {
     orphan_maint(st_config_data.st_waste_folder_props_head, &st_time_var,
                  &orphan_ctr);
-    dispose_waste(st_config_data.st_waste_folder_props_head);
+    dispose_config(&st_config_data);
     return 0;
   }
 
@@ -931,7 +937,7 @@ Please check your configuration file and permissions\
     int r =
       restore_select(st_config_data.st_waste_folder_props_head, &st_time_var,
                      &cli_user_options);
-    dispose_waste(st_config_data.st_waste_folder_props_head);
+    dispose_config(&st_config_data);
     return r;
   }
 
@@ -940,7 +946,7 @@ Please check your configuration file and permissions\
     int res =
       process_mrl(st_config_data.st_waste_folder_props_head, &st_time_var,
                   st_location->mrl_file, &cli_user_options);
-    dispose_waste(st_config_data.st_waste_folder_props_head);
+    dispose_config(&st_config_data);
     return res;
   }
 
@@ -958,7 +964,7 @@ Please check your configuration file and permissions\
         r++;
     }
 
-    dispose_waste(st_config_data.st_waste_folder_props_head);
+    dispose_config(&st_config_data);
 
     return r;
   }
@@ -967,14 +973,14 @@ Please check your configuration file and permissions\
   {
     int result = remove_to_waste(argc,
                                  argv,
-                                 &st_config_data.st_waste_folder_props_head,
+                                 &st_config_data,
                                  &st_time_var,
                                  st_location,
                                  &cli_user_options);
 
     if (result)
     {
-      dispose_waste(st_config_data.st_waste_folder_props_head);
+      dispose_config(&st_config_data);
       /* Don't need to print any messages here. Any warnings or errors
        * should have been sent to stdout when they happened */
       return result;
@@ -987,7 +993,7 @@ Please check your configuration file and permissions\
 Enter '%s -h' for more information\n"), argv[0]);
   }
 
-  dispose_waste(st_config_data.st_waste_folder_props_head);
+  dispose_config(&st_config_data);
 
   return 0;
 }

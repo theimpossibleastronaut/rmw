@@ -220,7 +220,7 @@ get_media_root(const char *waste_parent)
  * folders.
  */
 static void
-parse_line_waste(st_waste **waste_head, struct Canfigger *node,
+parse_line_waste(st_config *st_config_data, struct Canfigger *node,
                  const rmw_options *cli_user_options,
                  const char *homedir, const char *uid)
 {
@@ -262,6 +262,10 @@ parse_line_waste(st_waste **waste_head, struct Canfigger *node,
     if (cli_user_options->list)
       show_folder_line(tmp_waste_parent_folder, removable, is_attached,
                        no_add);
+    if (no_add)
+      st_config_data->absent_no_add =
+        g_slist_prepend(st_config_data->absent_no_add,
+                        g_strdup(tmp_waste_parent_folder));
 
     return;
   }
@@ -292,7 +296,8 @@ parse_line_waste(st_waste **waste_head, struct Canfigger *node,
   else
     msg_err_lstat(parent, __func__, __LINE__);
 
-  st_waste *waste = append_waste(waste_head, parent, files, info,
+  st_waste *waste = append_waste(&st_config_data->st_waste_folder_props_head,
+                                 parent, files, info,
                                  get_media_root(parent), dev_num,
                                  is_ficlone_fs(parent));
   waste->removable = removable;
@@ -373,7 +378,7 @@ parse_config_file(const rmw_options *cli_user_options,
       st_config_data->force_required = 1;
       break;
     case WASTE:
-      parse_line_waste(&st_config_data->st_waste_folder_props_head, cfg_node,
+      parse_line_waste(st_config_data, cfg_node,
                        cli_user_options, st_location->home_dir,
                        st_config_data->uid);
       break;
@@ -395,6 +400,7 @@ void
 init_config_data(st_config *x)
 {
   x->st_waste_folder_props_head = NULL;
+  x->absent_no_add = NULL;
   /*
    * The default value is only used as a last resort,
    * if for some reason unspecified in the config file.
@@ -405,6 +411,34 @@ init_config_data(st_config *x)
   // get the UID
   sn_check(snprintf(x->uid, sizeof x->uid, "%s", get_user_uid_str()),
            sizeof x->uid);
+}
+
+
+void
+dispose_config(st_config *x)
+{
+  dispose_waste(x->st_waste_folder_props_head);
+  g_slist_free_full(x->absent_no_add, g_free);
+}
+
+
+bool
+is_no_add_folder(const st_config *x, const char *folder)
+{
+  if (g_slist_find_custom(x->absent_no_add, folder, (GCompareFunc) strcmp))
+    return true;
+
+  struct stat st, st_no_add;
+  if (stat(folder, &st) != 0)
+    return false;
+
+  for (const st_waste *w = x->st_waste_folder_props_head; w != NULL;
+       w = w->next_node)
+    if (w->no_add && stat(w->parent, &st_no_add) == 0
+        && st.st_dev == st_no_add.st_dev && st.st_ino == st_no_add.st_ino)
+      return true;
+
+  return false;
 }
 
 void
