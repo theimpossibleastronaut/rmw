@@ -345,6 +345,17 @@ typedef enum
 } move_status;
 
 /*!
+ * A purge of dangling .trashinfo files (-off) in another process can remove
+ * this one while the move is still in progress. Put it back if so.
+ */
+static void
+ensure_trashinfo(rmw_target *target, st_waste *waste, st_time *st_time_var)
+{
+  if (path_status(target->info_dest_name) == ENOENT)
+    create_trashinfo(target, waste, st_time_var);
+}
+
+/*!
  * Move a target to one waste folder, along with its .trashinfo. Exits if the
  * move fails for a reason that another waste folder wouldn't solve.
  */
@@ -370,7 +381,10 @@ move_to_waste(const char *cli_arg, const char *path, rmw_target *target,
   if (same_dev)
   {
     if (rename(path, target->waste_dest_name) == 0)
+    {
+      ensure_trashinfo(target, waste, st_time_var);
       return MOVE_OK;
+    }
 
     if (errno != EXDEV)
     {
@@ -385,7 +399,10 @@ move_to_waste(const char *cli_arg, const char *path, rmw_target *target,
   /* On another device, or on the same device but a different mount (e.g. a
      bind mount), which rename can't cross. A reflink may work. */
   if (can_reflink && ficlone_move(path, target->waste_dest_name) == 0)
+  {
+    ensure_trashinfo(target, waste, st_time_var);
     return MOVE_OK;
+  }
 
   release_waste_name(target);
   return MOVE_UNREACHABLE;

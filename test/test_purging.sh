@@ -195,4 +195,29 @@ cmp_substr "$output" "3 items purged"
 #
 # But I've patched rmw so the error won't happen anymore.
 
+echo "$SEPARATOR"
+if [ -n "$STRACE" ]; then
+  echo "  == a purge during a removal must not lose the .trashinfo"
+  # Hold the move for 2 seconds; the .trashinfo already exists by then
+  echo "slow" > "${RMW_FAKE_HOME}/slow_move"
+  # shellcheck disable=SC2086
+  "$STRACE" -o /dev/null -e 'trace=/^rename' \
+    -e 'inject=/^rename:delay_enter=2000000' \
+    $RMW_TEST_CMD_STRING "${RMW_FAKE_HOME}/slow_move" &
+  tries=0
+  until [ -e "${PRIMARY_WASTE_DIR}/info/slow_move.trashinfo" ]; do
+    tries=$((tries + 1))
+    test "$tries" -lt 20
+    sleep 0.1
+  done
+  echo "y" | $RMW_TEST_CMD_STRING -o -f -f --empty
+  # The purge has to have removed it, or this test proves nothing
+  test ! -e "${PRIMARY_WASTE_DIR}/info/slow_move.trashinfo"
+  wait
+  test -f "${PRIMARY_WASTE_DIR}/files/slow_move"
+  grep -q "^Path=.*/slow_move$" "${PRIMARY_WASTE_DIR}/info/slow_move.trashinfo"
+else
+  echo "strace is unavailable: skipping the purge-during-removal test"
+fi
+
 exit 0
