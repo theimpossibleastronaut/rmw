@@ -85,6 +85,16 @@ move_back(const char *src, const char *dest, bool want_dry_run)
 }
 
 
+static bool
+has_dotdot_component(const char *path)
+{
+  gchar **components = g_strsplit(path, "/", -1);
+  bool found = g_strv_contains((const gchar * const *) components, "..");
+  g_strfreev(components);
+  return found;
+}
+
+
 int
 restore(const char *src, st_time *st_time_var,
         const rmw_options *cli_user_options, st_waste *waste_head)
@@ -145,6 +155,14 @@ restore(const char *src, st_time *st_time_var,
      */
     if (*_dest != '/')
     {
+      /* The trash spec forbids this; it could lead out of the media root */
+      if (has_dotdot_component(_dest))
+      {
+        display_dot_trashinfo_error(src_tinfo);
+        free(_dest);
+        return -1;
+      }
+
       gchar *media_root = g_path_get_dirname(waste_parent);
       char *_tmp_str = join_paths(media_root, _dest);
       g_free(media_root);

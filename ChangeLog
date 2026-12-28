@@ -23,6 +23,8 @@ rmw (in-progress):
     items from being restored
   * bugfix: an item is no longer purged if the deletion date in its .trashinfo
     file is invalid
+  * bugfix: refuse to restore an item if its .trashinfo has a relative path
+    containing "..", which could lead out of the folder that holds the trash
 
 2026-07-29
 

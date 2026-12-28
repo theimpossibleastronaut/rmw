@@ -67,5 +67,23 @@ test "$(grep '^Path=' "$WASTE/info/orphan.trashinfo")" = \
 "$BIN_DIR"/rmw -c "$CONFIG" -z "$WASTE/files/orphan"
 test -f "$WASTE/orphans/orphan"
 
+# A relative Path= must not lead out of the folder that holds the trash. The
+# target is on the same filesystem, so the rename itself would succeed.
+NESTED="$MNT/nested/.Trash"
+printf 'WASTE = %s\n' "$NESTED" > "$CONFIG"
+"$BIN_DIR"/rmw -c "$CONFIG" -l
+touch "$NESTED/files/escape" "$NESTED/files/dots"
+printf '[Trash Info]\nPath=%%2e%%2e/escaped\nDeletionDate=2026-01-01T00:00:00\n' \
+  > "$NESTED/info/escape.trashinfo"
+printf '[Trash Info]\nPath=..dots..\nDeletionDate=2026-01-01T00:00:00\n' \
+  > "$NESTED/info/dots.trashinfo"
+result=0
+"$BIN_DIR"/rmw -c "$CONFIG" -z "$NESTED/files/escape" "$NESTED/files/dots" \
+  || result=$?
+test ! -e "$MNT/escaped"
+test -f "$NESTED/files/escape"
+test "$result" -eq 1
+test -f "$MNT/nested/..dots.."
+
 echo "PASS: media_root produced a correct relative Path and restored cleanly"
 exit 0
