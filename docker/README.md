@@ -16,10 +16,14 @@ container if you like.
 a memory error. `Dockerfile-build-env_filc` has the compiler and the libraries
 needed to build rmw with it (amd64 only). From the top of the source tree:
 
-    docker build --load -t rmw:build-env-filc -f docker/Dockerfile-build-env_filc .
-    docker run --rm -it -v "$PWD":/rmw:ro rmw:build-env-filc
+    docker pull andy5995/rmw:build-env-filc
+    docker run --rm -it -v "$PWD":/rmw:ro andy5995/rmw:build-env-filc
 
-Then, inside the container:
+To build the image yourself instead of pulling it:
+
+    docker build --load -t andy5995/rmw:build-env-filc -f docker/Dockerfile-build-env_filc .
+
+Inside the container:
 
     cp -r /rmw /tmp/rmw
     meson setup /tmp/build /tmp/rmw -Db_sanitize=none
