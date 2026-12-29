@@ -32,7 +32,11 @@ if grep -Eq '^[[:space:]]*WASTE' "$CONFIG"; then
 fi
 
 # The installed example must be the same as the config that rmw creates.
-diff "$MESON_SOURCE_ROOT/rmwrc.example" "$CONFIG"
+# (diff and cmp are not installed everywhere the tests run)
+if [ "$(cat "$MESON_SOURCE_ROOT/rmwrc.example")" != "$(cat "$CONFIG")" ]; then
+  echo "FAIL: rmwrc.example differs from the config rmw creates"
+  exit 1
+fi
 
 # The one-time first-run notice was shown.
 cmp_substr "$out" "moves each file to the trash"
