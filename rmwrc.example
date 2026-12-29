@@ -1,15 +1,20 @@
-# rmw default waste directory, separate from the desktop trash
-# To use multiple waste folders, specify each on a separate line
-WASTE = $HOME/.local/share/Waste
+# rmw works with no configuration. By default it moves each file to the
+# trash on the file's own filesystem; for files on your home filesystem
+# that is the FreeDesktop trash at $HOME/.local/share/Trash.
+#
+# Add WASTE lines below only for special cases. Each waste folder goes
+# on its own line, and a folder can use the $UID variable.
 
-# The directory used by the FreeDesktop.org Trash spec
-# Note to macOS and Windows users: moving files to 'Desktop' trash
-# doesn't work yet
-# WASTE=$HOME/.local/share/Trash
+# Keep rmw's files separate from the desktop trash:
+# WASTE = $HOME/.local/share/Waste
 
-# A folder can use the $UID variable.
-# See the README or man page for details about using the 'removable' attribute
-# WASTE=/mnt/flash/.Trash-$UID, removable
+# A folder on a removable device (you must create the directory yourself):
+# WASTE = /mnt/flash/.Trash-$UID, removable
+
+# The 'no-add' attribute means rmw never puts files in this folder when
+# you remove them. rmw can still list, restore, and purge what is
+# already inside it:
+# WASTE = /mnt/archive/.Trash-$UID, no-add
 
 # How many days should items be allowed to stay in the waste
 # directories before they are permanently deleted

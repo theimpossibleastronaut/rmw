@@ -20,7 +20,8 @@ cd "$RMW_FAKE_HOME"
 
 # --- first run: no config present, no waste configured ---
 echo data > victim
-out=$("$BIN_DIR"/rmw -c "$CONFIG" victim 2>&1)
+# In English, to compare with rmwrc.example: rmw translates the config's comments
+out=$(LC_ALL=C "$BIN_DIR"/rmw -c "$CONFIG" victim 2>&1)
 echo "$out"
 
 # A config was created, and it carries no active WASTE line (comments only).
@@ -29,6 +30,9 @@ if grep -Eq '^[[:space:]]*WASTE' "$CONFIG"; then
   echo "FAIL: a freshly created config must have no active WASTE line"
   exit 1
 fi
+
+# The installed example must be the same as the config that rmw creates.
+diff "$MESON_SOURCE_ROOT/rmwrc.example" "$CONFIG"
 
 # The one-time first-run notice was shown.
 cmp_substr "$out" "moves each file to the trash"
