@@ -1,0 +1,48 @@
+# Temporary: find out why test_purging.sh hangs in the epochalypse job.
+name: faketime debug
+on:
+  push:
+    branches: [ci-faketime-debug]
+permissions:
+  contents: read
+jobs:
+  debug:
+    name: ${{ matrix.os }}-${{ matrix.ref }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-26.04, ubuntu-24.04]
+        # The last commit before the December changes, and current master
+        ref: [d77b222, a00efae]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.ref }}
+          fetch-depth: 0
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install --no-install-recommends -y -qq attr btrfs-progs faketime gdb gettext libglib2.0-dev meson ninja-build strace
+          meson setup builddir -Db_sanitize=none
+          meson compile -C builddir
+      - name: Run the suite and look at it after 15 seconds
+        run: |
+          meson test -v -C builddir --setup=epochalypse --suite=rmw > out.log 2>&1 &
+          sleep 15
+          ps -eo pid,ppid,etimes,stat,wchan:24,args --forest | grep -vE '\[' | tail -40 | cut -c1-200
+          for p in $(pgrep -x locale; pgrep -x strace; pgrep -x rmw; pgrep -f 'test_purging.sh$'); do
+            echo "=== $p $(tr '\0' ' ' < /proc/$p/cmdline | cut -c1-160)"
+            sudo cat /proc/$p/syscall /proc/$p/stack || true
+            sudo timeout 20 gdb -p $p -batch -ex bt 2>/dev/null | grep '^#' || true
+          done
+          wait || true
+          grep -E '^ *[0-9]+/[0-9]+ .*(FAIL|TIMEOUT|purging)|^(Ok|Fail|Timeout):' out.log
+      - name: Run locale by itself
+        if: always()
+        run: |
+          file=$(command -v locale); ls -l "$file"; uname -r; env | grep -E '^(LANG|LC_|LOC)' || true
+          for pre in "" "faketime -f +14y"; do
+            rc=0; timeout -k1 5 $pre locale decimal_point || rc=$?; echo "[$pre] exit $rc"
+          done
+          timeout -k1 5 faketime -f +14y strace -f locale decimal_point 2>&1 | tail -25 || true
