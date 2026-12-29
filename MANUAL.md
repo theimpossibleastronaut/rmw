@@ -308,8 +308,8 @@ handle the move transparently.
 
 ## RESTORING
 
-    rmw -z ~/.local/share/Waste/files/foo
-    rmw -z ~/.local/share/Waste/files/bars*
+    rmw -z ~/.local/share/Trash/files/foo
+    rmw -z ~/.local/share/Trash/files/bars*
 
 # AUTHORS
 
