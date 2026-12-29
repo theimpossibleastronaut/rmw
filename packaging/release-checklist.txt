@@ -55,6 +55,7 @@ Check copyright date/year
 Update the website manual (single-sourced from MANUAL.md):
   in the rmw-website repo, run `./sync-manual.sh` to regenerate rmw_man.md
   from MANUAL.md, then commit it (Jekyll renders it to rmw_man.html)
+  Check the website's FAQ and other pages against the ChangeLog
 
 commit changes (NOTE: meson dist only packages *committed* changes), push,
 open PR
