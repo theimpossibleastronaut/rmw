@@ -87,10 +87,9 @@ echo "$SEPARATOR"
 echo " == Make sure the correct string (filename) is displayed when using -vvg"
 output="$($RMW_TEST_CMD_STRING -vvg)"
 echo "$output"
-# On GitHub's Ubuntu 26.04 runners, locale never returns under faketime
-decimal_point=$(LD_PRELOAD='' locale decimal_point)
-cmp_substr "$output"  "'read_only_file' will be purged in 90$decimal_point"
-cmp_substr "$output" "'topdir' will be purged in 90$decimal_point"
+# The decimal point depends on the locale
+echo "$output" | grep -q "'read_only_file' will be purged in 90[^0-9]00 days"
+echo "$output" | grep -q "'topdir' will be purged in 90[^0-9]00 days"
 
 echo "$SEPARATOR"
 echo " == Empty works with force empty (-fe)"
