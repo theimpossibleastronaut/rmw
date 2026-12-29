@@ -92,6 +92,16 @@ echo "$output" | grep -q "'read_only_file' will be purged in 90[^0-9]00 days"
 echo "$output" | grep -q "'topdir' will be purged in 90[^0-9]00 days"
 
 echo "$SEPARATOR"
+echo " == The time left is not an hour off during daylight saving time"
+# On any date, it is summer time in one of these two zones
+for rule in M3.2.0,M11.1.0 M11.1.0,M3.2.0; do
+  touch "dst_$rule"
+  TZ="XST0XDT,$rule" $RMW_TEST_CMD_STRING "dst_$rule"
+  output="$(TZ="XST0XDT,$rule" $RMW_TEST_CMD_STRING -vvg)"
+  echo "$output" | grep "'dst_$rule' will be purged in 90[^0-9]00 days"
+done
+
+echo "$SEPARATOR"
 echo " == Empty works with force empty (-fe)"
 echo "y" | $RMW_TEST_CMD_STRING -v --empty -ff
 test ! -e "$PRIMARY_WASTE_DIR"/files/read_only_file

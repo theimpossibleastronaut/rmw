@@ -105,6 +105,8 @@ get_then_time(const char *tinfo_file)
       strptime(raw_deletion_date, "%Y-%m-%dT%H:%M:%S", &tm_then);
     bool is_valid = end != NULL && *end == '\0';
     free(raw_deletion_date);
+    /* Let mktime() work out whether daylight saving time applies */
+    tm_then.tm_isdst = -1;
     if (is_valid)
       return mktime(&tm_then);
   }

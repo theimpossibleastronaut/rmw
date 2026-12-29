@@ -23,6 +23,8 @@ rmw (in-progress):
     items from being restored
   * bugfix: an item is no longer purged if the deletion date in its .trashinfo
     file is invalid
+  * bugfix: files trashed during daylight saving time are no longer purged an
+    hour late
   * bugfix: refuse to restore an item if its .trashinfo has a relative path
     containing "..", which could lead out of the folder that holds the trash
 
