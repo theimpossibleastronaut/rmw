@@ -1,0 +1,50 @@
+# Build environment for compiling rmw with Fil-C (https://fil-c.org), amd64 only
+#
+# Credits:
+#   Base image: https://github.com/mbacarella/fil-c-image
+#   Fil-C, and the port of GLib to it: https://github.com/pizlonator/fil-c
+#
+# The base image has the other libraries rmw needs. GLib must be built with
+# Fil-C too, and the Fil-C repository has a copy with the changes already made.
+FROM ghcr.io/mbacarella/fil-c:0.687@sha256:7d9ba5afbde2b60cb34821beace51c92790d3f3ae8b56cd8cb69285e111d6b0b
+
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+      attr \
+      gettext \
+      meson \
+      python3-packaging \
+      strace && \
+    rm -rf /var/lib/apt/lists/*
+
+# PKG_CONFIG_LIBDIR replaces the search path, so Ubuntu's own libraries, which
+# Fil-C programs cannot use, are never found.
+ENV CC=filcc \
+    CXX=fil++ \
+    PKG_CONFIG_LIBDIR=/opt/fil/lib/pkgconfig:/opt/fil/share/pkgconfig
+
+# Take GLib from the commit that the base image's compiler was built from
+RUN commit=$(filcc --version | sed -n 's/.*(Fil-C .* \([0-9a-f]\{40\}\)).*/\1/p') && \
+    git init -q /tmp/fil-c && \
+    cd /tmp/fil-c && \
+    git remote add origin https://github.com/pizlonator/fil-c && \
+    git sparse-checkout set projects/glib-2.80.4 && \
+    git fetch -q --depth 1 --filter=blob:none origin "${commit:?not found}" && \
+    git checkout -q FETCH_HEAD && \
+    meson setup /tmp/glib-build projects/glib-2.80.4 \
+      --prefix=/opt/fil \
+      --libdir=lib \
+      --wrap-mode=nodownload \
+      -Ddocumentation=false \
+      -Dglib_debug=disabled \
+      -Dintrospection=disabled \
+      -Dlibmount=disabled \
+      -Dman-pages=disabled \
+      -Dnls=disabled \
+      -Dselinux=disabled \
+      -Dsysprof=disabled \
+      -Dtests=false && \
+    ninja -C /tmp/glib-build install && \
+    rm -rf /tmp/fil-c /tmp/glib-build
+
+CMD ["/bin/bash", "-l"]
